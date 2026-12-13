@@ -1,13 +1,11 @@
 {
   "geode": "5.11.2",
   "gd": { "win": "2.2081", "android": "2.2081", "mac": "2.2081", "ios": "2.2081" },
-  "version": "v1.1.0",
-  "id": "yourname.image-overlay",
+  "version": "v1.2.0",
+  "id": "mimiixann.image-overlay",
   "name": "Image Overlay",
-  "developer": "yourname",
-  "description": "Tampilkan gambar apa saja di atas layar GD, atur ukuran, rotasi, posisi, flip.",
+  "developer": "mimiixann",
+  "description": "Tampilkan gambar di atas layar GD. Atur ukuran, putar, posisi, flip, hapus background, rasio, dan crop.",
   "resources": { "sprites": ["resources/*.png"] },
-  "dependencies": {
-    "geode.node-ids": ">=1.14.0"
-  }
+  "dependencies": { "geode.node-ids": ">=1.14.0" }
 }
