@@ -2,10 +2,12 @@
 #include "CropPopup.hpp"
 #include "FloatingBall.hpp"
 #include "ImageOverlay.hpp"
+#include "Lang.hpp"
 #include <algorithm>
 #include <cmath>
 
 static OverlayPopup* s_current = nullptr;
+static int s_lastTab = 0;
 
 namespace {
     // idx: 0 ukuran, 1 putar, 2 x, 3 y, 4 transparan, 5 transparansi bg
@@ -32,6 +34,15 @@ namespace {
             default: return fmt::format("{:.0f}%", v * 100.f);
         }
     }
+    CCLabelBMFont* mkLabel(std::string const& t, char const* latinFont, float base) {
+        auto l = CCLabelBMFont::create(t.c_str(), lang::font(latinFont));
+        l->setScale(lang::fs(latinFont, base));
+        return l;
+    }
+    void fit(CCLabelBMFont* l, float maxW) {
+        float w = l->getContentSize().width * l->getScale();
+        if (w > maxW && w > 0.f) l->setScale(l->getScale() * maxW / w);
+    }
 }
 
 OverlayPopup* OverlayPopup::create() {
@@ -46,11 +57,12 @@ OverlayPopup* OverlayPopup::create() {
 
 void OverlayPopup::toggle() {
     if (ImageOverlay::get()->cropEditing()) return;
-    if (s_current) {
-        s_current->onClose(nullptr);
-        return;
-    }
+    if (s_current) { s_current->onClose(nullptr); return; }
     if (auto p = OverlayPopup::create()) p->show();
+}
+
+void OverlayPopup::closeIfOpen() {
+    if (s_current) s_current->onClose(nullptr);
 }
 
 void OverlayPopup::onClose(CCObject* sender) {
@@ -66,138 +78,160 @@ OverlayPopup::~OverlayPopup() {
 }
 
 bool OverlayPopup::init() {
-    if (!Popup::init(400.f, 330.f)) return false;
+    if (!Popup::init(400.f, 360.f)) return false;
     this->setTitle("Image Overlay");
     auto mgr = ImageOverlay::get();
     mgr->load();
     auto size = m_mainLayer->getContentSize();
 
-    // panel gelap di belakang isi tab
     auto panel = NineSlice::create("square02_001.png");
     panel->setAnchorPoint({0.5f, 0.5f});
-    panel->setContentSize({size.width - 30.f, size.height - 87.f});
-    panel->setPosition({size.width / 2.f, 15.f + (size.height - 87.f) / 2.f});
+    panel->setContentSize({size.width - 30.f, 247.f});
+    panel->setPosition({size.width / 2.f, 15.f + 247.f / 2.f});
     panel->setColor({0, 0, 0});
     panel->setOpacity(110);
     m_mainLayer->addChild(panel, -1);
 
-    // tab
-    char const* tabNames[3] = {"Gambar", "Atur", "Info"};
-    float tabX[3] = {size.width / 2.f - 105.f, size.width / 2.f, size.width / 2.f + 105.f};
-    for (int i = 0; i < 3; i++) {
-        auto off = ButtonSprite::create(tabNames[i], 90, 90, 0.7f, true, "goldFont.fnt", "GJ_button_04.png");
-        auto on = ButtonSprite::create(tabNames[i], 90, 90, 0.7f, true, "goldFont.fnt", "GJ_button_01.png");
+    // ---- tab ----
+    char const* tabNames[kTabs] = {"Image", "Adjust", "Display", "Info"};
+    for (int i = 0; i < kTabs; i++) {
+        float sc = lang::fs("goldFont.fnt", 0.6f);
+        auto txt = lang::tr(tabNames[i]);
+        auto off = ButtonSprite::create(txt.c_str(), 84, 84, sc, true, lang::font("goldFont.fnt"), "GJ_button_04.png");
+        auto on = ButtonSprite::create(txt.c_str(), 84, 84, sc, true, lang::font("goldFont.fnt"), "GJ_button_01.png");
         m_tabs[i] = CCMenuItemToggler::create(off, on, this, menu_selector(OverlayPopup::onTab));
         m_tabs[i]->setTag(i);
-        m_tabs[i]->setPosition({tabX[i], size.height - 48.f});
+        m_tabs[i]->setPosition({size.width / 2.f + (i - 1.5f) * 92.f, size.height - 48.f});
         m_buttonMenu->addChild(m_tabs[i]);
         m_pages[i] = CCNode::create();
         m_mainLayer->addChild(m_pages[i]);
     }
 
-    // ===== Tab 0: Gambar =====
-    m_fileLabel = CCLabelBMFont::create("", "chatFont.fnt");
-    m_fileLabel->setScale(0.65f);
+    // ---- baris layer ----
+    float ly = size.height - 80.f;
+    auto arrL = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+    arrL->setScale(0.55f);
+    auto bL = CCMenuItemSpriteExtra::create(arrL, this, menu_selector(OverlayPopup::onLayerPrev));
+    bL->setPosition({28.f, ly});
+    m_buttonMenu->addChild(bL);
+    auto arrR = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+    arrR->setScale(0.55f);
+    arrR->setFlipX(true);
+    auto bR = CCMenuItemSpriteExtra::create(arrR, this, menu_selector(OverlayPopup::onLayerNext));
+    bR->setPosition({165.f, ly});
+    m_buttonMenu->addChild(bR);
+    m_layerLabel = mkLabel("", "bigFont.fnt", 0.4f);
+    m_layerLabel->setPosition({96.f, ly});
+    m_mainLayer->addChild(m_layerLabel);
+    {
+        float sc = lang::fs("goldFont.fnt", 0.5f);
+        auto nb = CCMenuItemSpriteExtra::create(ButtonSprite::create(lang::tr("New").c_str(), lang::font("goldFont.fnt"), "GJ_button_01.png", sc), this, menu_selector(OverlayPopup::onLayerNew));
+        nb->setPosition({245.f, ly});
+        m_buttonMenu->addChild(nb);
+        auto db = CCMenuItemSpriteExtra::create(ButtonSprite::create(lang::tr("Delete").c_str(), lang::font("goldFont.fnt"), "GJ_button_06.png", sc), this, menu_selector(OverlayPopup::onLayerDelete));
+        db->setPosition({335.f, ly});
+        m_buttonMenu->addChild(db);
+    }
+
+    // ===== Tab 0: Image =====
+    m_fileLabel = mkLabel("", "chatFont.fnt", 0.65f);
     m_fileLabel->setPosition({size.width / 2.f, 236.f});
     m_pages[0]->addChild(m_fileLabel);
-    this->addButton(0, "Pilih Gambar", "GJ_button_01.png", menu_selector(OverlayPopup::onPick), size.width / 2.f, 202.f);
-    m_enableToggle = this->addToggle(0, "Aktifkan", menu_selector(OverlayPopup::onEnable), 75.f, 162.f);
-    m_bgToggle = this->addToggle(0, "Hapus BG", menu_selector(OverlayPopup::onBg), 235.f, 162.f);
-    this->addSliderRow(0, 5, "Transparan BG", 124.f);
-    this->addButton(0, "Rasio", "GJ_button_02.png", menu_selector(OverlayPopup::onRatio), 120.f, 84.f);
-    this->addButton(0, "Crop", "GJ_button_02.png", menu_selector(OverlayPopup::onCrop), 280.f, 84.f);
-    m_statusLabel = CCLabelBMFont::create("", "chatFont.fnt");
-    m_statusLabel->setScale(0.6f);
+    this->addButton(0, lang::tr("Pick Image"), "GJ_button_01.png", menu_selector(OverlayPopup::onPick), size.width / 2.f, 202.f);
+    m_enableToggle = this->addToggle(0, lang::tr("Enable"), menu_selector(OverlayPopup::onEnable), 55.f, 164.f);
+    m_bgToggle = this->addToggle(0, lang::tr("Remove BG"), menu_selector(OverlayPopup::onBg), 215.f, 164.f);
+    this->addSliderRow(0, 5, "BG transp.", 124.f);
+    this->addButton(0, lang::tr("Ratio"), "GJ_button_02.png", menu_selector(OverlayPopup::onRatio), 80.f, 84.f);
+    this->addButton(0, lang::tr("Crop"), "GJ_button_02.png", menu_selector(OverlayPopup::onCrop), 200.f, 84.f);
+    this->addButton(0, lang::tr("Brush"), "GJ_button_02.png", menu_selector(OverlayPopup::onBrush), 320.f, 84.f);
+    m_statusLabel = mkLabel("", "chatFont.fnt", 0.6f);
     m_statusLabel->setPosition({size.width / 2.f, 44.f});
     m_pages[0]->addChild(m_statusLabel);
 
-    // ===== Tab 1: Atur =====
-    char const* names[5] = {"Ukuran", "Miring", "Posisi X", "Posisi Y", "Transparan"};
-    for (int i = 0; i < 5; i++)
-        this->addSliderRow(1, i, names[i], 230.f - i * 30.f);
-    m_flipXToggle = this->addToggle(1, "Flip H", menu_selector(OverlayPopup::onFlipX), 75.f, 76.f);
-    m_flipYToggle = this->addToggle(1, "Flip V", menu_selector(OverlayPopup::onFlipY), 235.f, 76.f);
-    this->addButton(1, "Keyboard", "GJ_button_02.png", menu_selector(OverlayPopup::onKeyboard), 120.f, 40.f);
-    this->addButton(1, "Reset", "GJ_button_06.png", menu_selector(OverlayPopup::onReset), 280.f, 40.f);
+    // ===== Tab 1: Adjust =====
+    char const* names[5] = {"Size", "Tilt", "Pos X", "Pos Y", "Opacity"};
+    for (int i = 0; i < 5; i++) this->addSliderRow(1, i, names[i], 230.f - i * 30.f);
+    m_flipXToggle = this->addToggle(1, lang::tr("Flip H"), menu_selector(OverlayPopup::onFlipX), 55.f, 76.f);
+    m_flipYToggle = this->addToggle(1, lang::tr("Flip V"), menu_selector(OverlayPopup::onFlipY), 215.f, 76.f);
+    this->addButton(1, lang::tr("Edit Mode"), "GJ_button_02.png", menu_selector(OverlayPopup::onEditMode), 120.f, 40.f);
+    this->addButton(1, lang::tr("Reset"), "GJ_button_06.png", menu_selector(OverlayPopup::onReset), 290.f, 40.f);
 
-    // ===== Tab 2: Info =====
-    auto info = CCLabelBMFont::create(
-        "Buka menu:  tombol K di PC (bisa diganti di\n"
-        "pengaturan mod), atau bola melayang di HP.\n\n"
-        "Mode Edit (PC):  tekan F8\n"
-        "Panah = geser     + / - = ukuran\n"
-        "Q / E = putar     PgUp / PgDn = transparan\n"
-        "H / V = flip      B = hapus background\n"
-        ", / . = transparansi BG   T = rasio\n"
-        "R = reset         Shift = lebih halus",
-        "chatFont.fnt");
-    info->setScale(0.62f);
+    // ===== Tab 2: Display =====
+    m_hideLevelToggle = this->addToggle(2, lang::tr("Hide in level"), menu_selector(OverlayPopup::onHideLevel), 45.f, 226.f);
+    m_hideEditorToggle = this->addToggle(2, lang::tr("Hide in creator"), menu_selector(OverlayPopup::onHideEditor), 45.f, 190.f);
+    m_ballToggle = this->addToggle(2, lang::tr("Floating ball"), menu_selector(OverlayPopup::onBall), 45.f, 154.f);
+    this->addButton(2, lang::tr("Layer up"), "GJ_button_02.png", menu_selector(OverlayPopup::onLayerUp), 115.f, 96.f);
+    this->addButton(2, lang::tr("Layer down"), "GJ_button_02.png", menu_selector(OverlayPopup::onLayerDown), 285.f, 96.f);
+
+    // ===== Tab 3: Info =====
+    auto info = mkLabel(lang::tr("All shortcuts can be changed in the mod settings.\nOpen menu: K key (PC) or the floating ball (phone).\nEdit Mode: F8, then drag with finger or mouse,\npinch or mouse wheel to resize.\nBrackets [ ] change the size by default."), "chatFont.fnt", 0.58f);
     info->setAnchorPoint({0.f, 1.f});
     info->setAlignment(kCCTextAlignmentLeft);
-    info->setPosition({32.f, 246.f});
-    m_pages[2]->addChild(info);
-    m_ballToggle = this->addToggle(2, "Bola melayang", menu_selector(OverlayPopup::onBall), 75.f, 58.f);
-    auto credit = CCLabelBMFont::create("by mimiixann", "chatFont.fnt");
-    credit->setScale(0.55f);
+    info->setPosition({30.f, 248.f});
+    fit(info, size.width - 60.f);
+    m_pages[3]->addChild(info);
+    this->addButton(3, lang::trf("Language: {}", lang::currentName()), "GJ_button_02.png", menu_selector(OverlayPopup::onLanguage), size.width / 2.f, 120.f);
+    auto credit = mkLabel("by mimiixann", "chatFont.fnt", 0.55f);
     credit->setOpacity(160);
     credit->setPosition({size.width - 70.f, 30.f});
-    m_pages[2]->addChild(credit);
+    m_pages[3]->addChild(credit);
 
     mgr->addKeyUser(1);
     mgr->onChange = [this]() { this->syncUI(); };
     s_current = this;
 
     this->syncUI();
-    this->switchTab(0);
+    this->switchTab(s_lastTab);
     return true;
 }
 
 void OverlayPopup::addSliderRow(int page, int idx, char const* name, float y) {
     auto size = m_mainLayer->getContentSize();
-    auto label = CCLabelBMFont::create(name, "bigFont.fnt");
-    label->setScale(0.38f);
+    auto label = mkLabel(lang::tr(name), "bigFont.fnt", 0.38f);
     label->setAnchorPoint({0.f, 0.5f});
-    label->setPosition({30.f, y});
+    label->setPosition({28.f, y});
+    fit(label, 110.f);
     m_pages[page]->addChild(label);
 
     auto slider = Slider::create(this, menu_selector(OverlayPopup::onSlider), 0.7f);
     slider->m_touchLogic->m_thumb->setTag(idx);
-    slider->setPosition({size.width / 2.f + 40.f, y});
+    slider->setPosition({size.width / 2.f + 45.f, y});
     m_pages[page]->addChild(slider);
     m_sliders[idx] = slider;
 
-    auto val = CCLabelBMFont::create("", "chatFont.fnt");
-    val->setScale(0.62f);
+    auto val = mkLabel("", "chatFont.fnt", 0.62f);
     val->setAnchorPoint({1.f, 0.5f});
     val->setPosition({size.width - 28.f, y});
     m_pages[page]->addChild(val);
     m_valueLabels[idx] = val;
 }
 
-CCMenuItemToggler* OverlayPopup::addToggle(int page, char const* text, SEL_MenuHandler cb, float x, float y) {
+CCMenuItemToggler* OverlayPopup::addToggle(int page, std::string const& text, SEL_MenuHandler cb, float x, float y) {
     auto t = CCMenuItemToggler::createWithStandardSprites(this, cb, 0.7f);
     t->setPosition({x, y});
     m_buttonMenu->addChild(t);
     m_pageItems[page].push_back(t);
-    auto l = CCLabelBMFont::create(text, "bigFont.fnt");
-    l->setScale(0.38f);
+    auto l = mkLabel(text, "bigFont.fnt", 0.38f);
     l->setAnchorPoint({0.f, 0.5f});
     l->setPosition({x + 22.f, y});
+    fit(l, 140.f);
     m_pages[page]->addChild(l);
     return t;
 }
 
-void OverlayPopup::addButton(int page, char const* text, char const* bg, SEL_MenuHandler cb, float x, float y) {
-    auto btn = CCMenuItemSpriteExtra::create(
-        ButtonSprite::create(text, "goldFont.fnt", bg, 0.7f), this, cb);
+CCMenuItem* OverlayPopup::addButton(int page, std::string const& text, char const* bg, SEL_MenuHandler cb, float x, float y) {
+    auto spr = ButtonSprite::create(text.c_str(), lang::font("goldFont.fnt"), bg, lang::fs("goldFont.fnt", 0.7f));
+    auto btn = CCMenuItemSpriteExtra::create(spr, this, cb);
     btn->setPosition({x, y});
     m_buttonMenu->addChild(btn);
     m_pageItems[page].push_back(btn);
+    return btn;
 }
 
 void OverlayPopup::switchTab(int t) {
     m_tab = t;
-    for (int p = 0; p < 3; p++) {
+    s_lastTab = t;
+    for (int p = 0; p < kTabs; p++) {
         bool on = (p == t);
         m_pages[p]->setVisible(on);
         for (auto item : m_pageItems[p]) {
@@ -215,7 +249,8 @@ void OverlayPopup::onTab(CCObject* sender) {
 void OverlayPopup::syncUI() {
     auto mgr = ImageOverlay::get();
     auto& s = mgr->state();
-    m_fileLabel->setString(s.file.empty() ? "Belum ada gambar" : fmt::format("File: {}", s.file).c_str());
+    m_layerLabel->setString(lang::trf("Layer {}/{}", mgr->layerIndex() + 1, mgr->layerCount()).c_str());
+    m_fileLabel->setString((s.file.empty() ? lang::tr("No image") : lang::trf("File: {}", s.file)).c_str());
     for (int i = 0; i < 6; i++) {
         float v = getVal(s, i);
         m_sliders[i]->setValue(toSlider(i, v));
@@ -226,8 +261,10 @@ void OverlayPopup::syncUI() {
     m_flipYToggle->toggle(s.flipY);
     m_bgToggle->toggle(s.bgRemove);
     m_ballToggle->toggle(FloatingBall::wanted());
-    m_statusLabel->setString(fmt::format(
-        "Rasio: {}  |  Crop: {}", mgr->ratioName(), mgr->hasCrop() ? "aktif" : "tidak ada").c_str());
+    m_hideLevelToggle->toggle(mgr->hideInLevel());
+    m_hideEditorToggle->toggle(mgr->hideInEditor());
+    m_statusLabel->setString(lang::trf("Ratio: {}  |  Crop: {}",
+        lang::tr(mgr->ratioName()), lang::tr(mgr->hasCrop() ? "on" : "none")).c_str());
 }
 
 void OverlayPopup::onSlider(CCObject* sender) {
@@ -252,7 +289,7 @@ void OverlayPopup::onSlider(CCObject* sender) {
 
 void OverlayPopup::onPick(CCObject*) {
     file::FilePickOptions opts;
-    opts.filters.push_back({"Gambar", {"*.png", "*.jpg", "*.jpeg"}});
+    opts.filters.push_back({"Images", {"*.png", "*.jpg", "*.jpeg"}});
     m_pickTask.spawn(
         file::pick(file::PickMode::OpenFile, opts),
         [this](Result<std::optional<std::filesystem::path>> result) {
@@ -268,8 +305,7 @@ void OverlayPopup::onPick(CCObject*) {
 }
 
 void OverlayPopup::onEnable(CCObject* sender) {
-    bool on = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
-    ImageOverlay::get()->setEnabled(on);
+    ImageOverlay::get()->setEnabled(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
     this->syncUI();
 }
 
@@ -286,20 +322,26 @@ void OverlayPopup::onFlipY(CCObject* sender) {
 }
 
 void OverlayPopup::onBg(CCObject* sender) {
-    bool on = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
-    ImageOverlay::get()->setBgRemove(on);
+    ImageOverlay::get()->setBgRemove(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
     this->syncUI();
 }
 
 void OverlayPopup::onBall(CCObject* sender) {
-    bool on = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
-    FloatingBall::setWanted(on);
+    FloatingBall::setWanted(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
+}
+
+void OverlayPopup::onHideLevel(CCObject* sender) {
+    ImageOverlay::get()->setHideInLevel(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
+}
+
+void OverlayPopup::onHideEditor(CCObject* sender) {
+    ImageOverlay::get()->setHideInEditor(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
 }
 
 void OverlayPopup::onRatio(CCObject*) {
     auto mgr = ImageOverlay::get();
     if (!mgr->hasImage()) {
-        FLAlertLayer::create("Belum ada gambar", "Pilih gambar dulu.", "OK")->show();
+        FLAlertLayer::create(lang::tr("No image yet").c_str(), lang::tr("Pick an image first.").c_str(), "OK")->show();
         return;
     }
     mgr->cycleRatio();
@@ -308,18 +350,28 @@ void OverlayPopup::onRatio(CCObject*) {
 
 void OverlayPopup::onCrop(CCObject*) {
     auto mgr = ImageOverlay::get();
-    if (!mgr->hasImage() || !mgr->state().enabled) {
-        FLAlertLayer::create("Belum aktif", "Pilih gambar dan aktifkan dulu supaya bisa di-crop.", "OK")->show();
+    if (!mgr->hasSprite()) {
+        FLAlertLayer::create(lang::tr("Not active").c_str(), lang::tr("Pick an image and enable it first.").c_str(), "OK")->show();
         return;
     }
     this->onClose(nullptr);
     CropPopup::create()->show();
 }
 
-void OverlayPopup::onKeyboard(CCObject*) {
+void OverlayPopup::onBrush(CCObject*) {
     auto mgr = ImageOverlay::get();
-    if (!mgr->hasImage() || !mgr->state().enabled) {
-        FLAlertLayer::create("Belum aktif", "Pilih gambar dan aktifkan dulu.", "OK")->show();
+    if (!mgr->hasSprite()) {
+        FLAlertLayer::create(lang::tr("Not active").c_str(), lang::tr("Pick an image and enable it first.").c_str(), "OK")->show();
+        return;
+    }
+    this->onClose(nullptr);
+    mgr->beginBrush();
+}
+
+void OverlayPopup::onEditMode(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    if (!mgr->hasSprite()) {
+        FLAlertLayer::create(lang::tr("Not active").c_str(), lang::tr("Pick an image and enable it first.").c_str(), "OK")->show();
         return;
     }
     this->onClose(nullptr);
@@ -329,4 +381,17 @@ void OverlayPopup::onKeyboard(CCObject*) {
 void OverlayPopup::onReset(CCObject*) {
     ImageOverlay::get()->resetTransform();
     this->syncUI();
+}
+
+void OverlayPopup::onLayerPrev(CCObject*) { auto m = ImageOverlay::get(); m->selectLayer(m->layerIndex() - 1); }
+void OverlayPopup::onLayerNext(CCObject*) { auto m = ImageOverlay::get(); m->selectLayer(m->layerIndex() + 1); }
+void OverlayPopup::onLayerNew(CCObject*) { ImageOverlay::get()->addLayer(); }
+void OverlayPopup::onLayerDelete(CCObject*) { ImageOverlay::get()->removeLayer(); }
+void OverlayPopup::onLayerUp(CCObject*) { ImageOverlay::get()->moveLayer(1); }
+void OverlayPopup::onLayerDown(CCObject*) { ImageOverlay::get()->moveLayer(-1); }
+
+void OverlayPopup::onLanguage(CCObject*) {
+    lang::cycle();
+    this->onClose(nullptr);   // buka ulang supaya semua teks memakai bahasa baru
+    OverlayPopup::toggle();
 }

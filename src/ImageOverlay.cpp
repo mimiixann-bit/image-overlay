@@ -1,356 +1,655 @@
 #include "ImageOverlay.hpp"
+#include "BrushLayer.hpp"
+#include "EditOverlay.hpp"
+#include "Lang.hpp"
+#include "OverlayPopup.hpp"
+#include "Segment.hpp"
 #include <Geode/ui/OverlayManager.hpp>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
-#include <vector>
 #include <fstream>
-#include "Segment.hpp"
+#include <thread>
+
+namespace {
+    constexpr int kMaxSide = 1600;                 // batas sisi terpanjang gambar
+    constexpr uint32_t kCutMagic = 0x54434F49;     // "IOCT"
+    constexpr uint32_t kBrushMagic = 0x48535242;   // "BRSH"
+
+    double nowSec() {
+        using namespace std::chrono;
+        return duration<double>(steady_clock::now().time_since_epoch()).count();
+    }
+
+    bool decodeFile(std::string const& path, std::vector<uint8_t>& out, int& w, int& h, bool& resized) {
+        auto ext = std::filesystem::path(path).extension().string();
+        for (auto& ch : ext) ch = (char)std::tolower((unsigned char)ch);
+        auto type = CCImage::kFmtUnKnown;
+        if (ext == ".png") type = CCImage::kFmtPng;
+        else if (ext == ".jpg" || ext == ".jpeg") type = CCImage::kFmtJpg;
+
+        auto img = new CCImage();
+        img->autorelease();
+        if (!img->initWithImageFile(path.c_str(), type)) return false;
+        int iw = img->getWidth(), ih = img->getHeight();
+        unsigned char* src = img->getData();
+        if (iw <= 0 || ih <= 0 || !src) return false;
+        int bpp = img->hasAlpha() ? 4 : 3;   // getDataLen() hanya jumlah piksel
+
+        float sc = std::max(1.f, std::max(iw, ih) / (float)kMaxSide);
+        resized = sc > 1.f;
+        w = resized ? std::max(1, (int)std::lround(iw / sc)) : iw;
+        h = resized ? std::max(1, (int)std::lround(ih / sc)) : ih;
+        out.assign((size_t)w * h * 4, 0);
+
+        if (!resized) {
+            for (size_t i = 0; i < (size_t)w * h; i++) {
+                out[i * 4 + 0] = src[i * bpp + 0];
+                out[i * 4 + 1] = src[i * bpp + 1];
+                out[i * 4 + 2] = src[i * bpp + 2];
+                out[i * 4 + 3] = bpp == 4 ? src[i * bpp + 3] : 255;
+            }
+            return true;
+        }
+        // perkecil: rata-rata kotak, berbobot alpha supaya tepi tidak gelap
+        for (int y = 0; y < h; y++) {
+            int y0 = (int)((long long)y * ih / h), y1 = std::max(y0 + 1, (int)((long long)(y + 1) * ih / h));
+            for (int x = 0; x < w; x++) {
+                int x0 = (int)((long long)x * iw / w), x1 = std::max(x0 + 1, (int)((long long)(x + 1) * iw / w));
+                double r = 0, g = 0, b = 0, a = 0; int cnt = 0;
+                for (int yy = y0; yy < y1 && yy < ih; yy++)
+                    for (int xx = x0; xx < x1 && xx < iw; xx++) {
+                        unsigned char const* p = src + ((size_t)yy * iw + xx) * bpp;
+                        double al = bpp == 4 ? p[3] : 255;
+                        r += p[0] * al; g += p[1] * al; b += p[2] * al; a += al; cnt++;
+                    }
+                auto o = &out[((size_t)y * w + x) * 4];
+                if (a > 0 && cnt > 0) {
+                    o[0] = (uint8_t)(r / a); o[1] = (uint8_t)(g / a); o[2] = (uint8_t)(b / a);
+                    o[3] = (uint8_t)(a / cnt);
+                }
+            }
+        }
+        return true;
+    }
+
+    bool readBlob(std::filesystem::path const& p, uint32_t magic, int w, int h, uint64_t extra, std::vector<uint8_t>& out) {
+        std::ifstream f(p, std::ios::binary);
+        if (!f) return false;
+        uint32_t m = 0; int cw = 0, ch = 0; uint64_t ex = 0;
+        f.read((char*)&m, 4); f.read((char*)&cw, 4); f.read((char*)&ch, 4); f.read((char*)&ex, 8);
+        if (!f || m != magic || cw != w || ch != h || ex != extra) return false;
+        out.resize((size_t)w * h);
+        f.read((char*)out.data(), out.size());
+        return (bool)f;
+    }
+
+    void writeBlob(std::filesystem::path const& p, uint32_t magic, int w, int h, uint64_t extra, std::vector<uint8_t> const& data) {
+        std::ofstream f(p, std::ios::binary | std::ios::trunc);
+        if (!f) return;
+        f.write((char const*)&magic, 4); f.write((char const*)&w, 4); f.write((char const*)&h, 4);
+        f.write((char const*)&extra, 8);
+        f.write((char const*)data.data(), data.size());
+    }
+}
+
+// penjaga: tiap frame memastikan gambar tetap terpasang di atas dan mengatur sembunyi di level/creator
+class OverlayTicker : public CCNode {
+public:
+    static OverlayTicker* create() {
+        auto r = new OverlayTicker();
+        if (r->init()) { r->autorelease(); r->scheduleUpdate(); return r; }
+        delete r;
+        return nullptr;
+    }
+    void update(float) override { ImageOverlay::get()->tick(); }
+};
 
 ImageOverlay* ImageOverlay::get() {
     static ImageOverlay inst;
     return &inst;
 }
 
+// ---------- layer & penyimpanan ----------
+
+Layer& ImageOverlay::cur() {
+    if (!m_loaded) load();
+    if (m_layers.empty()) {
+        auto L = std::make_unique<Layer>();
+        L->id = m_nextId++;
+        m_layers.push_back(std::move(L));
+    }
+    m_sel = std::clamp(m_sel, 0, (int)m_layers.size() - 1);
+    return *m_layers[m_sel];
+}
+
+Layer* ImageOverlay::byId(int id) {
+    for (auto& L : m_layers) if (L->id == id) return L.get();
+    return nullptr;
+}
+
+std::filesystem::path ImageOverlay::fileOf(Layer& L, char const* ext) {
+    return Mod::get()->getSaveDir() / fmt::format("overlay{}{}", L.id, ext);
+}
+
+void ImageOverlay::readState(OverlayState& s, std::string const& p) {
+    auto m = Mod::get();
+    s.enabled   = m->getSavedValue<bool>(p + "enabled", false);
+    s.scale     = m->getSavedValue<float>(p + "scale", 1.f);
+    s.rotation  = m->getSavedValue<float>(p + "rotation", 0.f);
+    s.x         = m->getSavedValue<float>(p + "x", 0.5f);
+    s.y         = m->getSavedValue<float>(p + "y", 0.5f);
+    s.opacity   = m->getSavedValue<float>(p + "opacity", 1.f);
+    s.flipX     = m->getSavedValue<bool>(p + "flipx", false);
+    s.flipY     = m->getSavedValue<bool>(p + "flipy", false);
+    s.file      = m->getSavedValue<std::string>(p + "file", "");
+    s.bgRemove  = m->getSavedValue<bool>(p + "bgremove", false);
+    s.bgTransp  = m->getSavedValue<int>(p + "bgtransp", 100);
+    s.ratioMode = m->getSavedValue<int>(p + "ratio", 0);
+    s.crop[0]   = m->getSavedValue<float>(p + "cropL", 0.f);
+    s.crop[1]   = m->getSavedValue<float>(p + "cropR", 0.f);
+    s.crop[2]   = m->getSavedValue<float>(p + "cropT", 0.f);
+    s.crop[3]   = m->getSavedValue<float>(p + "cropB", 0.f);
+}
+
+void ImageOverlay::writeState(OverlayState const& s, std::string const& p) {
+    auto m = Mod::get();
+    m->setSavedValue(p + "enabled", s.enabled);
+    m->setSavedValue(p + "scale", s.scale);
+    m->setSavedValue(p + "rotation", s.rotation);
+    m->setSavedValue(p + "x", s.x);
+    m->setSavedValue(p + "y", s.y);
+    m->setSavedValue(p + "opacity", s.opacity);
+    m->setSavedValue(p + "flipx", s.flipX);
+    m->setSavedValue(p + "flipy", s.flipY);
+    m->setSavedValue(p + "file", s.file);
+    m->setSavedValue(p + "bgremove", s.bgRemove);
+    m->setSavedValue(p + "bgtransp", s.bgTransp);
+    m->setSavedValue(p + "ratio", s.ratioMode);
+    m->setSavedValue(p + "cropL", s.crop[0]);
+    m->setSavedValue(p + "cropR", s.crop[1]);
+    m->setSavedValue(p + "cropT", s.crop[2]);
+    m->setSavedValue(p + "cropB", s.crop[3]);
+}
+
 void ImageOverlay::load() {
     if (m_loaded) return;
     m_loaded = true;
     auto m = Mod::get();
-    m_state.enabled  = m->getSavedValue<bool>("enabled", false);
-    m_state.scale    = m->getSavedValue<float>("scale", 1.f);
-    m_state.rotation = m->getSavedValue<float>("rotation", 0.f);
-    m_state.x        = m->getSavedValue<float>("x", 0.5f);
-    m_state.y        = m->getSavedValue<float>("y", 0.5f);
-    m_state.opacity  = m->getSavedValue<float>("opacity", 1.f);
-    m_state.flipX    = m->getSavedValue<bool>("flipx", false);
-    m_state.flipY    = m->getSavedValue<bool>("flipy", false);
-    m_state.file     = m->getSavedValue<std::string>("file", "");
-    m_state.bgRemove = m->getSavedValue<bool>("bgremove", false);
-    m_state.bgTransp = m->getSavedValue<int>("bgtransp", 100);
-    m_state.ratioMode = m->getSavedValue<int>("ratio", 0);
-    m_state.crop[0]  = m->getSavedValue<float>("cropL", 0.f);
-    m_state.crop[1]  = m->getSavedValue<float>("cropR", 0.f);
-    m_state.crop[2]  = m->getSavedValue<float>("cropT", 0.f);
-    m_state.crop[3]  = m->getSavedValue<float>("cropB", 0.f);
+    auto ids = m->getSavedValue<std::vector<int>>("layer_ids", std::vector<int>{});
+    if (ids.empty()) {
+        // versi lama (satu gambar): pindahkan ke layer pertama
+        auto L = std::make_unique<Layer>();
+        L->id = 0;
+        readState(L->s, "");
+        m_layers.push_back(std::move(L));
+        m_nextId = 1;
+    } else {
+        int maxId = 0;
+        for (int id : ids) {
+            auto L = std::make_unique<Layer>();
+            L->id = id;
+            readState(L->s, fmt::format("l{}_", id));
+            maxId = std::max(maxId, id);
+            m_layers.push_back(std::move(L));
+        }
+        m_nextId = maxId + 1;
+    }
+    m_sel = std::clamp(m->getSavedValue<int>("layer_sel", 0), 0, (int)m_layers.size() - 1);
+    m_hideLevel = m->getSavedValue<bool>("hide_level", false);
+    m_hideEditor = m->getSavedValue<bool>("hide_editor", false);
 }
 
 void ImageOverlay::save() {
-    auto m = Mod::get();
-    m->setSavedValue("enabled", m_state.enabled);
-    m->setSavedValue("scale", m_state.scale);
-    m->setSavedValue("rotation", m_state.rotation);
-    m->setSavedValue("x", m_state.x);
-    m->setSavedValue("y", m_state.y);
-    m->setSavedValue("opacity", m_state.opacity);
-    m->setSavedValue("flipx", m_state.flipX);
-    m->setSavedValue("flipy", m_state.flipY);
-    m->setSavedValue("file", m_state.file);
-    m->setSavedValue("bgremove", m_state.bgRemove);
-    m->setSavedValue("bgtransp", m_state.bgTransp);
-    m->setSavedValue("ratio", m_state.ratioMode);
-    m->setSavedValue("cropL", m_state.crop[0]);
-    m->setSavedValue("cropR", m_state.crop[1]);
-    m->setSavedValue("cropT", m_state.crop[2]);
-    m->setSavedValue("cropB", m_state.crop[3]);
+    if (!m_loaded) return;
+    std::vector<int> ids;
+    for (auto& L : m_layers) {
+        ids.push_back(L->id);
+        writeState(L->s, fmt::format("l{}_", L->id));
+    }
+    Mod::get()->setSavedValue("layer_ids", ids);
+    Mod::get()->setSavedValue("layer_sel", m_sel);
+    Mod::get()->setSavedValue("hide_level", m_hideLevel);
+    Mod::get()->setSavedValue("hide_editor", m_hideEditor);
 }
 
 void ImageOverlay::restoreIfNeeded() {
     load();
-    if (m_state.enabled && !m_sprite) createSprite();
+    for (auto& L : m_layers)
+        if (L->s.enabled && !L->s.file.empty() && !L->sprite) createSprite(*L);
+    updateZ();
+    if (!m_ticker) {
+        m_ticker = OverlayTicker::create();
+        if (m_ticker) geode::OverlayManager::get()->addChild(m_ticker);
+    }
 }
 
-void ImageOverlay::importImage(std::filesystem::path const& src) {
-    auto ext = src.extension().string();
-    auto name = "overlay" + ext;
-    auto dst = Mod::get()->getSaveDir() / name;
-    std::error_code ec;
-    if (!m_state.file.empty() && m_state.file != name) {
-        auto oldPath = Mod::get()->getSaveDir() / m_state.file;
-        CCTextureCache::get()->removeTextureForKey(oldPath.string().c_str());
-        std::filesystem::remove(oldPath, ec);
+void ImageOverlay::setHideInLevel(bool on) { cur(); m_hideLevel = on; save(); tick(); }
+void ImageOverlay::setHideInEditor(bool on) { cur(); m_hideEditor = on; save(); tick(); }
+
+void ImageOverlay::tick() {
+    if (!m_loaded) return;
+    auto gm = GameManager::get();
+    bool hide = (m_hideLevel && gm->m_playLayer) || (m_hideEditor && gm->m_levelEditorLayer);
+    // saat menu terbuka atau sedang mengedit, gambar selalu terlihat
+    bool force = m_editMode || m_brushing || m_cropEditing || m_keyUsers > 0;
+    bool vis = !hide || force;
+    auto parent = geode::OverlayManager::get();
+    bool reorder = false;
+    for (auto& L : m_layers) {
+        if (!L->sprite) continue;
+        if (!L->sprite->getParent()) { parent->addChild(L->sprite); reorder = true; }   // tidak boleh lepas
+        if (L->sprite->isVisible() != vis) L->sprite->setVisible(vis);
     }
+    if (reorder) updateZ();
+}
+
+void ImageOverlay::updateZ() {
+    for (size_t i = 0; i < m_layers.size(); i++)
+        if (m_layers[i]->sprite) m_layers[i]->sprite->setZOrder(100000 + (int)i);
+}
+
+void ImageOverlay::changed() {
+    refresh();
+    save();
+    if (onChange) onChange();
+}
+
+// ---------- impor gambar ----------
+
+void ImageOverlay::importImage(std::filesystem::path const& src) {
+    auto& L = cur();
+    auto dir = Mod::get()->getSaveDir();
+    auto name = fmt::format("overlay{}{}", L.id, src.extension().string());
+    auto dst = dir / name;
+    std::error_code ec;
+    if (!L.s.file.empty() && L.s.file != name) std::filesystem::remove(dir / L.s.file, ec);
     CCTextureCache::get()->removeTextureForKey(dst.string().c_str());
     std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
-        FLAlertLayer::create("Gagal", "Tidak bisa menyalin gambar.", "OK")->show();
+        FLAlertLayer::create("Error", "Could not copy the image.", "OK")->show();
         return;
     }
-    m_state.file = name;
-    m_cutKey.clear(); m_cut.clear(); m_srcPx.clear();
-    std::filesystem::remove(Mod::get()->getSaveDir() / "overlay.cut", ec);
-    // gambar baru: crop dan rasio dikembalikan
-    for (auto& c : m_state.crop) c = 0.f;
-    m_state.ratioMode = 0;
-    destroySprite();
-    if (m_state.enabled) createSprite();
+    L.s.file = name;
+    std::filesystem::remove(fileOf(L, ".cut"), ec);
+    std::filesystem::remove(fileOf(L, ".brush"), ec);
+    for (auto& c : L.s.crop) c = 0.f;
+    L.s.ratioMode = 0;
+    destroySprite(L);
+    if (L.s.enabled) createSprite(L);
     save();
 }
 
 void ImageOverlay::setEnabled(bool on) {
-    m_state.enabled = on;
+    auto& L = cur();
+    L.s.enabled = on;
     if (on) {
-        if (m_state.file.empty()) {
-            m_state.enabled = false;
-            FLAlertLayer::create("Belum ada gambar", "Pilih gambar dulu lewat tombol 'Pilih Gambar'.", "OK")->show();
+        if (L.s.file.empty()) {
+            L.s.enabled = false;
+            FLAlertLayer::create(lang::tr("No image yet").c_str(), lang::tr("Pick an image first.").c_str(), "OK")->show();
             return;
         }
-        if (!m_sprite) createSprite();
+        if (!L.sprite) createSprite(L);
+        updateZ();
     } else {
         if (m_editMode) setEditMode(false);
-        destroySprite();
+        if (m_brushing) endBrush();
+        destroySprite(L);
     }
     save();
 }
 
-// ---------- hapus background ----------
-
-namespace {
-    constexpr uint32_t kCutMagic = 0x54434F49; // "IOCT"
-
-    bool readCutCache(std::filesystem::path const& p, int w, int h, uint64_t srcSize, std::vector<uint8_t>& out) {
-        std::ifstream f(p, std::ios::binary);
-        if (!f) return false;
-        uint32_t magic = 0; int cw = 0, ch = 0; uint64_t sz = 0;
-        f.read((char*)&magic, 4); f.read((char*)&cw, 4); f.read((char*)&ch, 4); f.read((char*)&sz, 8);
-        if (!f || magic != kCutMagic || cw != w || ch != h || sz != srcSize) return false;
-        out.resize((size_t)w * h);
-        f.read((char*)out.data(), out.size());
-        return (bool)f;
-    }
-
-    void writeCutCache(std::filesystem::path const& p, int w, int h, uint64_t srcSize, std::vector<uint8_t> const& data) {
-        std::ofstream f(p, std::ios::binary | std::ios::trunc);
-        if (!f) return;
-        f.write((char const*)&kCutMagic, 4); f.write((char const*)&w, 4); f.write((char const*)&h, 4);
-        f.write((char const*)&srcSize, 8);
-        f.write((char const*)data.data(), data.size());
-    }
+void ImageOverlay::toggleOverlay() {
+    setEnabled(!cur().s.enabled);
+    if (onChange) onChange();
 }
 
-Ref<CCTexture2D> ImageOverlay::buildTexture() {
-    auto path = (Mod::get()->getSaveDir() / m_state.file).string();
-    auto plain = [&]() -> Ref<CCTexture2D> {
-        return CCTextureCache::get()->addImage(path.c_str(), false);
-    };
-    if (!m_state.bgRemove) {
-        // bebaskan memori hasil pemrosesan
-        std::vector<uint8_t>().swap(m_srcPx);
-        std::vector<uint8_t>().swap(m_cut);
-        m_cutKey.clear();
-        return plain();
+// ---------- sprite & tekstur ----------
+
+bool ImageOverlay::ensureLoaded(Layer& L) {
+    if (!L.px.empty()) return true;
+    auto dir = Mod::get()->getSaveDir();
+    auto path = (dir / L.s.file).string();
+    bool resized = false;
+    if (!decodeFile(path, L.px, L.w, L.h, resized)) {
+        L.px.clear();
+        log::error("Image Overlay: cannot decode {}", path);
+        FLAlertLayer::create("Error", lang::tr("Image could not be read").c_str(), "OK")->show();
+        return false;
     }
+    if (resized)
+        Notification::create(lang::trf("Image resized to {}px to save memory", kMaxSide), NotificationIcon::Info)->show();
+    std::vector<uint8_t> b;
+    if (readBlob(fileOf(L, ".brush"), kBrushMagic, L.w, L.h, 0, b)) L.brush = std::move(b);
+    if (L.s.bgRemove) {
+        std::vector<uint8_t> c;
+        std::error_code ec;
+        uint64_t sz = std::filesystem::file_size(path, ec);
+        if (readBlob(fileOf(L, ".cut"), kCutMagic, L.w, L.h, sz, c)) L.cut = std::move(c);
+    }
+    return true;
+}
 
-    std::error_code ec;
-    uint64_t fsize = std::filesystem::file_size(path, ec);
-    std::string key = fmt::format("{}|{}", m_state.file, fsize);
-
-    if (m_cutKey != key || m_srcPx.empty() || m_cut.empty()) {
-        auto fail = [&](char const* why) -> Ref<CCTexture2D> {
-            log::error("Hapus BG gagal: {}", why);
-            m_state.bgRemove = false;
-            save();
-            FLAlertLayer::create("Hapus BG gagal",
-                fmt::format("Gambar tidak bisa diproses ({}). Hapus background dinonaktifkan.", why).c_str(), "OK")->show();
-            return plain();
-        };
-
-        auto ext = std::filesystem::path(path).extension().string();
-        for (auto& ch : ext) ch = (char)std::tolower((unsigned char)ch);
-        auto fmtType = CCImage::kFmtUnKnown;
-        if (ext == ".png") fmtType = CCImage::kFmtPng;
-        else if (ext == ".jpg" || ext == ".jpeg") fmtType = CCImage::kFmtJpg;
-
-        auto img = new CCImage();
-        img->autorelease();
-        if (!img->initWithImageFile(path.c_str(), fmtType)) return fail("format tidak terbaca");
-        int w = img->getWidth(), h = img->getHeight();
-        unsigned char* src = img->getData();
-        if (w <= 0 || h <= 0 || !src) return fail("data gambar kosong");
-        // catatan: CCImage::getDataLen() hanya jumlah piksel (w*h), bukan byte
-        int bpp = img->hasAlpha() ? 4 : 3;
-
-        std::vector<uint8_t> px((size_t)w * h * 4);
-        for (size_t i = 0; i < (size_t)w * h; i++) {
-            px[i * 4 + 0] = src[i * bpp + 0];
-            px[i * 4 + 1] = src[i * bpp + 1];
-            px[i * 4 + 2] = src[i * bpp + 2];
-            px[i * 4 + 3] = bpp == 4 ? src[i * bpp + 3] : 255;
-        }
-
-        std::vector<uint8_t> cut;
-        auto cachePath = Mod::get()->getSaveDir() / "overlay.cut";
-        if (!readCutCache(cachePath, w, h, fsize, cut)) {
-            cut = seg::cutSubject(px.data(), w, h);   // sekitar 1 detik untuk gambar besar
-            if (cut.empty()) {
-                m_state.bgRemove = false;
-                save();
-                FLAlertLayer::create("Subjek tidak terdeteksi",
-                    "Mod tidak bisa menemukan subjek di gambar ini. Coba gambar dengan subjek yang jelas di tengah, "
-                    "atau hapus background-nya dulu dengan alat lain lalu impor PNG transparan.", "OK")->show();
-                return plain();
+Ref<CCTexture2D> ImageOverlay::compose(Layer& L) {
+    size_t n = (size_t)L.w * L.h;
+    std::vector<uint8_t> out = L.px;
+    bool useCut = L.s.bgRemove && L.cut.size() == n;
+    bool hasBrush = L.brush.size() == n;
+    int keep = (int)std::lround((100 - L.s.bgTransp) * 2.56f);   // 0..256
+    if (useCut || hasBrush) {
+        for (size_t i = 0; i < n; i++) {
+            int a = 255;
+            if (useCut) {
+                int c = L.cut[i];
+                a = std::min(255, c + (((255 - c) * keep) >> 8));
             }
-            writeCutCache(cachePath, w, h, fsize, cut);
+            if (hasBrush) {
+                uint8_t b = L.brush[i];
+                if (b == 1) a = 0; else if (b == 2) a = 255;
+            }
+            out[i * 4 + 3] = (uint8_t)((out[i * 4 + 3] * a + 127) / 255);
         }
-        m_srcPx = std::move(px);
-        m_cut = std::move(cut);
-        m_cw = w; m_ch = h;
-        m_cutKey = key;
     }
-
-    // transparansi BG: 100% = latar hilang total, 0% = latar tampil seperti asli
-    int w = m_cw, h = m_ch;
-    float keepBg = 1.f - m_state.bgTransp / 100.f;
-    std::vector<uint8_t> out = m_srcPx;
-    for (size_t i = 0; i < (size_t)w * h; i++) {
-        float c = m_cut[i] / 255.f;
-        float a = c + (1.f - c) * keepBg;
-        out[i * 4 + 3] = (uint8_t)std::lround(out[i * 4 + 3] * a);
-    }
-
     auto tex = new CCTexture2D();
-    if (!tex->initWithData(out.data(), kCCTexture2DPixelFormat_RGBA8888, w, h, CCSize((float)w, (float)h))) {
+    if (!tex->initWithData(out.data(), kCCTexture2DPixelFormat_RGBA8888, L.w, L.h, CCSize((float)L.w, (float)L.h))) {
         delete tex;
-        return plain();
+        return nullptr;
     }
     tex->autorelease();
     return tex;
 }
 
-void ImageOverlay::rebuild() {
-    destroySprite();
-    if (m_state.enabled) createSprite();
+void ImageOverlay::createSprite(Layer& L) {
+    destroySprite(L);
+    if (L.s.file.empty()) return;
+    if (!ensureLoaded(L)) return;
+    L.tex = compose(L);
+    if (!L.tex) return;
+    L.sprite = CCSprite::createWithTexture(L.tex);
+    if (!L.sprite) return;
+    geode::OverlayManager::get()->addChild(L.sprite);
+    L.outline = CCDrawNode::create();
+    L.sprite->addChild(L.outline);
+    updateZ();
+    refreshLayer(L);
+    if (L.s.bgRemove && L.cut.empty()) startCutJob(L);
 }
 
-void ImageOverlay::setBgRemove(bool on) {
-    m_state.bgRemove = on;
-    rebuild();
-    save();
-}
-
-void ImageOverlay::setBgTransparency(int pct) {
-    pct = std::clamp(pct, 0, 100);
-    if (pct == m_state.bgTransp) return;
-    m_state.bgTransp = pct;
-    if (m_state.bgRemove) rebuild();
-    save();
-}
-
-// ---------- sprite ----------
-
-void ImageOverlay::createSprite() {
-    destroySprite();
-    if (m_state.file.empty()) return;
-    m_tex = buildTexture();
-    if (!m_tex) return;
-    m_sprite = CCSprite::createWithTexture(m_tex);
-    if (!m_sprite) return;
-    m_sprite->setZOrder(100000);
-    geode::OverlayManager::get()->addChild(m_sprite);
-    m_outline = CCDrawNode::create();
-    m_sprite->addChild(m_outline);
-    refresh();
-}
-
-void ImageOverlay::destroySprite() {
-    if (m_sprite) {
-        m_sprite->removeFromParent();
-        m_sprite = nullptr;
+void ImageOverlay::destroySprite(Layer& L) {
+    if (L.sprite) {
+        L.sprite->removeFromParent();
+        L.sprite = nullptr;
     }
-    m_outline = nullptr;
+    L.outline = nullptr;
+    L.tex = nullptr;
+    L.job++;           // batalkan hasil proses yang masih berjalan
+    L.busy = false;
+    std::vector<uint8_t>().swap(L.px);
+    std::vector<uint8_t>().swap(L.cut);
+    std::vector<uint8_t>().swap(L.brush);
+}
+
+void ImageOverlay::applyTexture(Layer& L) {
+    if (L.px.empty()) return;
+    auto t = compose(L);
+    if (!t) return;
+    L.tex = t;
+    if (L.sprite) L.sprite->setTexture(L.tex);
+    refreshLayer(L);
 }
 
 void ImageOverlay::refresh() {
-    if (!m_sprite || !m_tex) return;
+    refreshLayer(cur());
+    if (m_edit) static_cast<EditOverlay*>(m_edit.data())->updateHint();
+}
+
+void ImageOverlay::refreshLayer(Layer& L) {
+    if (!L.sprite || !L.tex) return;
     auto win = CCDirector::get()->getWinSize();
-    auto ts = m_tex->getContentSize();
+    auto ts = L.tex->getContentSize();
     float tw = ts.width, th = ts.height;
+    bool ce = m_cropEditing && &L == &cur();
 
-    int ratio = m_cropEditing ? 0 : m_state.ratioMode;
-    float L = m_cropEditing ? 0.f : m_state.crop[0];
-    float R = m_cropEditing ? 0.f : m_state.crop[1];
-    float T = m_cropEditing ? 0.f : m_state.crop[2];
-    float B = m_cropEditing ? 0.f : m_state.crop[3];
+    int ratio = ce ? 0 : L.s.ratioMode;
+    float cl = ce ? 0.f : L.s.crop[0], cr = ce ? 0.f : L.s.crop[1];
+    float ct = ce ? 0.f : L.s.crop[2], cb = ce ? 0.f : L.s.crop[3];
 
-    float rx = L * tw, ry = T * th;
-    float rw = (1.f - L - R) * tw, rh = (1.f - T - B) * th;
+    float rx = cl * tw, ry = ct * th;
+    float rw = (1.f - cl - cr) * tw, rh = (1.f - ct - cb) * th;
     if (rw < 1.f) rw = 1.f;
     if (rh < 1.f) rh = 1.f;
 
     if (ratio == 2) {
-        // potong bagian tengah supaya rasionya terbalik (misal 16:9 jadi 9:16)
-        float target = rh / rw; // lebar/tinggi baru = tinggi/lebar lama
+        float target = rh / rw;
         float nw = rw, nh = rh;
         if (rw >= rh) nw = rh * target; else nh = rw / target;
         rx += (rw - nw) / 2.f;
         ry += (rh - nh) / 2.f;
         rw = nw; rh = nh;
     }
-
-    m_sprite->setTextureRect(CCRect(rx, ry, rw, rh));
+    L.region = CCRect(rx, ry, rw, rh);
+    L.sprite->setTextureRect(L.region);
 
     float dispW = rw, dispH = rh;
-    if (ratio == 1) { dispW = rh; dispH = rw; } // tukar dengan meregangkan
+    if (ratio == 1) { dispW = rh; dispH = rw; }
     float k = (win.height * 0.3f) / dispH;
     float sx = k * dispW / rw;
     float sy = k * dispH / rh;
-    m_sprite->setScaleX(sx * m_state.scale);
-    m_sprite->setScaleY(sy * m_state.scale);
-    m_sprite->setRotation(m_state.rotation);
-    m_sprite->setPosition({win.width * m_state.x, win.height * m_state.y});
-    m_sprite->setOpacity(static_cast<GLubyte>(m_state.opacity * 255.f));
-    m_sprite->setFlipX(m_cropEditing ? false : m_state.flipX);
-    m_sprite->setFlipY(m_cropEditing ? false : m_state.flipY);
+    L.sprite->setScaleX(sx * L.s.scale);
+    L.sprite->setScaleY(sy * L.s.scale);
+    L.sprite->setRotation(L.s.rotation);
+    L.sprite->setPosition({win.width * L.s.x, win.height * L.s.y});
+    L.sprite->setOpacity(static_cast<GLubyte>(L.s.opacity * 255.f));
+    L.sprite->setFlipX(ce ? false : L.s.flipX);
+    L.sprite->setFlipY(ce ? false : L.s.flipY);
 
-    if (m_outline) {
-        m_outline->clear();
-        if (m_cropEditing) {
+    if (L.outline) {
+        L.outline->clear();
+        if (ce) {
             float xl = m_pc[0] * rw, xr = (1.f - m_pc[1]) * rw;
             float yt = (1.f - m_pc[2]) * rh, yb = m_pc[3] * rh;
-            float rad = 2.f / std::max(0.01f, sx * m_state.scale);
+            float rad = 2.f / std::max(0.01f, sx * L.s.scale);
             ccColor4F col = {1.f, 0.9f, 0.1f, 1.f};
-            m_outline->drawSegment({xl, yb}, {xr, yb}, rad, col);
-            m_outline->drawSegment({xr, yb}, {xr, yt}, rad, col);
-            m_outline->drawSegment({xr, yt}, {xl, yt}, rad, col);
-            m_outline->drawSegment({xl, yt}, {xl, yb}, rad, col);
+            L.outline->drawSegment({xl, yb}, {xr, yb}, rad, col);
+            L.outline->drawSegment({xr, yb}, {xr, yt}, rad, col);
+            L.outline->drawSegment({xr, yt}, {xl, yt}, rad, col);
+            L.outline->drawSegment({xl, yt}, {xl, yb}, rad, col);
         }
     }
-    updateHint();
 }
 
 void ImageOverlay::resetTransform() {
-    m_state.scale = 1.f; m_state.rotation = 0.f;
-    m_state.x = 0.5f; m_state.y = 0.5f;
-    m_state.opacity = 1.f; m_state.flipX = false; m_state.flipY = false;
-    refresh();
+    auto& s = cur().s;
+    s.scale = 1.f; s.rotation = 0.f; s.x = 0.5f; s.y = 0.5f;
+    s.opacity = 1.f; s.flipX = false; s.flipY = false;
+    changed();
+}
+
+// ---------- hapus background (thread terpisah) ----------
+
+void ImageOverlay::showNote() {
+    if (m_note) return;
+    m_note = Notification::create(lang::tr("Processing background..."), NotificationIcon::Loading, 0.f);
+    m_note->show();
+}
+
+void ImageOverlay::hideNoteIfIdle() {
+    if (m_jobs <= 0 && m_note) {
+        m_note->hide();
+        m_note = nullptr;
+    }
+}
+
+void ImageOverlay::startCutJob(Layer& L) {
+    if (L.busy || L.px.empty()) return;
+    L.busy = true;
+    int token = ++L.job;
+    m_jobs++;
+    showNote();
+    int id = L.id, w = L.w, h = L.h;
+    std::vector<uint8_t> copy = L.px;
+    std::thread([copy = std::move(copy), w, h, id, token]() mutable {
+        auto cut = seg::cutSubject(copy.data(), w, h);
+        geode::queueInMainThread([id, token, cut = std::move(cut)]() mutable {
+            ImageOverlay::get()->onCutDone(id, token, std::move(cut));
+        });
+    }).detach();
+}
+
+void ImageOverlay::onCutDone(int id, int token, std::vector<uint8_t> cut) {
+    if (m_jobs > 0) m_jobs--;
+    auto L = byId(id);
+    if (L && L->job == token) {
+        L->busy = false;
+        if (L->s.bgRemove && !L->px.empty()) {
+            if (cut.empty()) {
+                L->s.bgRemove = false;
+                save();
+                FLAlertLayer::create(lang::tr("Subject not detected").c_str(),
+                    lang::tr("The mod could not find a subject in this image. Try an image with a clear subject in the center, or remove the background with another tool and import a transparent PNG.").c_str(),
+                    "OK")->show();
+            } else {
+                L->cut = std::move(cut);
+                std::error_code ec;
+                uint64_t sz = std::filesystem::file_size(Mod::get()->getSaveDir() / L->s.file, ec);
+                writeBlob(fileOf(*L, ".cut"), kCutMagic, L->w, L->h, sz, L->cut);
+            }
+            if (L->sprite) applyTexture(*L);
+            if (onChange) onChange();
+        }
+    }
+    hideNoteIfIdle();
+}
+
+void ImageOverlay::setBgRemove(bool on) {
+    auto& L = cur();
+    L.s.bgRemove = on;
+    if (on) {
+        if (L.sprite && L.cut.empty()) {
+            std::vector<uint8_t> c;
+            std::error_code ec;
+            uint64_t sz = std::filesystem::file_size(Mod::get()->getSaveDir() / L.s.file, ec);
+            if (readBlob(fileOf(L, ".cut"), kCutMagic, L.w, L.h, sz, c)) L.cut = std::move(c);
+            else startCutJob(L);
+        }
+    } else {
+        L.job++;
+        L.busy = false;
+        std::vector<uint8_t>().swap(L.cut);
+    }
+    if (L.sprite) applyTexture(L);
     save();
+    if (onChange) onChange();
+}
+
+void ImageOverlay::setBgTransparency(int pct) {
+    auto& L = cur();
+    pct = std::clamp(pct, 0, 100);
+    if (pct == L.s.bgTransp) return;
+    L.s.bgTransp = pct;
+    if (L.sprite && L.s.bgRemove) applyTexture(L);
+    save();
+}
+
+void ImageOverlay::toggleBg() { setBgRemove(!cur().s.bgRemove); }
+
+void ImageOverlay::transpBy(int d) {
+    setBgTransparency(cur().s.bgTransp + d);
+    if (onChange) onChange();
+}
+
+// ---------- layer ----------
+
+void ImageOverlay::addLayer() {
+    cur();
+    auto L = std::make_unique<Layer>();
+    L->id = m_nextId++;
+    m_layers.push_back(std::move(L));
+    selectLayer((int)m_layers.size() - 1);
+}
+
+void ImageOverlay::removeLayer() {
+    auto& L = cur();
+    if (m_brushing) endBrush();
+    if (m_cropEditing) endCropEdit();
+    std::error_code ec;
+    if (!L.s.file.empty()) std::filesystem::remove(Mod::get()->getSaveDir() / L.s.file, ec);
+    std::filesystem::remove(fileOf(L, ".cut"), ec);
+    std::filesystem::remove(fileOf(L, ".brush"), ec);
+    destroySprite(L);
+    if (m_layers.size() <= 1) {
+        int id = L.id;
+        *m_layers[0] = Layer();
+        m_layers[0]->id = id;
+        m_sel = 0;
+    } else {
+        m_layers.erase(m_layers.begin() + m_sel);
+        m_sel = std::min(m_sel, (int)m_layers.size() - 1);
+    }
+    updateZ();
+    save();
+    if (m_edit) static_cast<EditOverlay*>(m_edit.data())->updateHint();
+    if (onChange) onChange();
+}
+
+void ImageOverlay::selectLayer(int i) {
+    cur();
+    if (m_cropEditing) endCropEdit();
+    m_sel = std::clamp(i, 0, (int)m_layers.size() - 1);
+    save();
+    if (m_edit) static_cast<EditOverlay*>(m_edit.data())->updateHint();
+    if (onChange) onChange();
+}
+
+void ImageOverlay::moveLayer(int dir) {
+    cur();
+    int j = m_sel + dir;
+    if (j < 0 || j >= (int)m_layers.size()) return;
+    std::swap(m_layers[m_sel], m_layers[j]);
+    m_sel = j;
+    updateZ();
+    save();
+    if (onChange) onChange();
+}
+
+int ImageOverlay::hitLayer(CCPoint world) {
+    for (int i = (int)m_layers.size() - 1; i >= 0; i--) {
+        auto& L = *m_layers[i];
+        if (!L.sprite) continue;
+        auto lp = L.sprite->convertToNodeSpace(world);
+        auto cs = L.sprite->getContentSize();
+        if (lp.x >= 0 && lp.y >= 0 && lp.x <= cs.width && lp.y <= cs.height) return i;
+    }
+    return -1;
 }
 
 // ---------- rasio ----------
 
 void ImageOverlay::cycleRatio() {
-    m_state.ratioMode = (m_state.ratioMode + 1) % 3;
-    refresh();
-    save();
+    auto& s = cur().s;
+    s.ratioMode = (s.ratioMode + 1) % 3;
+    changed();
 }
 
-char const* ImageOverlay::ratioName() const {
-    switch (m_state.ratioMode) {
-        case 1: return "Tukar (regang)";
-        case 2: return "Tukar (potong tengah)";
-        default: return "Asli";
+char const* ImageOverlay::ratioName() {
+    switch (cur().s.ratioMode) {
+        case 1: return "Swap (stretch)";
+        case 2: return "Swap (center crop)";
+        default: return "Original";
     }
 }
 
 // ---------- crop ----------
 
-bool ImageOverlay::hasCrop() const {
-    for (auto c : m_state.crop) if (c > 0.001f) return true;
+bool ImageOverlay::hasCrop() {
+    for (auto c : cur().s.crop) if (c > 0.001f) return true;
     return false;
 }
 
 void ImageOverlay::beginCropEdit() {
     m_cropEditing = true;
     cropSel = 0;
-    for (int i = 0; i < 4; i++) m_pc[i] = m_state.crop[i];
+    for (int i = 0; i < 4; i++) m_pc[i] = cur().s.crop[i];
     refresh();
 }
 
@@ -360,127 +659,175 @@ void ImageOverlay::endCropEdit() {
     refresh();
 }
 
-void ImageOverlay::cropPreviewChanged() {
-    refresh();
-}
+void ImageOverlay::cropPreviewChanged() { refresh(); }
 
 void ImageOverlay::applyCrop() {
-    for (int i = 0; i < 4; i++) m_state.crop[i] = m_pc[i];
+    for (int i = 0; i < 4; i++) cur().s.crop[i] = m_pc[i];
     m_cropEditing = false;
     refresh();
     save();
 }
 
 void ImageOverlay::resetCrop() {
-    for (int i = 0; i < 4; i++) { m_state.crop[i] = 0.f; m_pc[i] = 0.f; }
+    for (int i = 0; i < 4; i++) { cur().s.crop[i] = 0.f; m_pc[i] = 0.f; }
     refresh();
     save();
 }
 
-bool ImageOverlay::handleCropKey(enumKeyCodes key, bool shift) {
-    float st = shift ? 0.002f : 0.01f;
-    float d = 0.f;
-    switch (key) {
-        case KEY_One: cropSel = 0; break;
-        case KEY_Two: cropSel = 1; break;
-        case KEY_Three: cropSel = 2; break;
-        case KEY_Four: cropSel = 3; break;
-        case KEY_Left: case KEY_Down: d = -st; break;
-        case KEY_Right: case KEY_Up: d = st; break;
-        default: return false;
-    }
-    int s = cropSel;
-    int other = s ^ 1; // pasangan: kiri-kanan, atas-bawah
+void ImageOverlay::cropAdjust(float d) {
+    int s = cropSel, other = s ^ 1;
     m_pc[s] = std::clamp(m_pc[s] + d, 0.f, 0.9f);
     if (m_pc[s] + m_pc[other] > 0.95f) m_pc[s] = 0.95f - m_pc[other];
     refresh();
     if (onCropChange) onCropChange();
+}
+
+void ImageOverlay::cropCycleSide(int dir) {
+    cropSel = (cropSel + dir + 4) % 4;
+    if (onCropChange) onCropChange();
+}
+
+// ---------- kuas ----------
+
+bool ImageOverlay::beginBrush() {
+    auto& L = cur();
+    if (!L.sprite || L.px.empty()) return false;
+    if (m_cropEditing) endCropEdit();
+    setEditMode(false);
+    if (m_brushing) return true;
+    auto b = BrushLayer::create();
+    if (!b) return false;
+    b->setZOrder(100600);
+    geode::OverlayManager::get()->addChild(b);
+    m_brushLayer = b;
+    m_brushing = true;
     return true;
 }
 
-// ---------- keyboard ----------
+void ImageOverlay::endBrush() {
+    if (!m_brushing) return;
+    brushFlush(true);
+    saveBrush();
+    if (m_brushLayer) { m_brushLayer->removeFromParent(); m_brushLayer = nullptr; }
+    m_brushing = false;
+}
 
-void ImageOverlay::setEditMode(bool on) {
-    if (on && !m_sprite) return;
-    m_editMode = on;
-    if (on) {
-        if (!m_hint) {
-            m_hint = CCLabelBMFont::create("", "chatFont.fnt");
-            m_hint->setAnchorPoint({0.f, 1.f});
-            m_hint->setScale(0.6f);
-            m_hint->setOpacity(220);
-            m_hint->setZOrder(100001);
-            auto win = CCDirector::get()->getWinSize();
-            m_hint->setPosition({8.f, win.height - 8.f});
-            geode::OverlayManager::get()->addChild(m_hint);
+void ImageOverlay::paint(CCPoint world, float rWorld, uint8_t mode) {
+    auto& L = cur();
+    if (!L.sprite || !L.tex || L.px.empty()) return;
+    auto local = L.sprite->convertToNodeSpace(world);
+    auto local2 = L.sprite->convertToNodeSpace(CCPoint(world.x + rWorld, world.y));
+    float rl = std::hypot(local2.x - local.x, local2.y - local.y);
+    auto cs = L.sprite->getContentSize();
+    if (L.sprite->isFlipX()) local.x = cs.width - local.x;
+    if (L.sprite->isFlipY()) local.y = cs.height - local.y;
+    auto ts = L.tex->getContentSize();
+    float kx = L.w / ts.width, ky = L.h / ts.height;
+    float px = (L.region.origin.x + local.x) * kx;
+    float py = (L.region.origin.y + (cs.height - local.y)) * ky;
+    float pr = std::max(1.f, rl * kx);
+    if (L.brush.size() != (size_t)L.w * L.h) L.brush.assign((size_t)L.w * L.h, 0);
+    int x0 = std::max(0, (int)std::floor(px - pr)), x1 = std::min(L.w - 1, (int)std::ceil(px + pr));
+    int y0 = std::max(0, (int)std::floor(py - pr * ky / kx)), y1 = std::min(L.h - 1, (int)std::ceil(py + pr * ky / kx));
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
+            float dx = x - px, dy = (y - py) * kx / ky;
+            if (dx * dx + dy * dy <= pr * pr) L.brush[(size_t)y * L.w + x] = mode;
         }
-        updateHint();
-    } else if (m_hint) {
-        m_hint->removeFromParent();
-        m_hint = nullptr;
-    }
+    m_brushDirty = true;
 }
 
-void ImageOverlay::updateHint() {
-    if (!m_hint || !m_editMode) return;
-    auto& s = m_state;
-    m_hint->setString(fmt::format(
-        "MODE EDIT  (Enter / Esc / F8 = selesai)\n"
-        "Panah=geser  +/-=ukuran  Q/E=putar  PgUp/PgDn=transparan  Shift=halus\n"
-        "H/V=flip  B=hapus BG  ,/.=transparansi BG  T=rasio  R=reset\n"
-        "Ukuran {:.2f}x | Putar {:.0f} | Posisi {:.0f}%,{:.0f}% | Transparan {:.0f}% | BG {} (transparan {}%) | Rasio {}",
-        s.scale, s.rotation, s.x * 100.f, s.y * 100.f, s.opacity * 100.f,
-        s.bgRemove ? "hapus" : "asli", s.bgTransp, ratioName()
-    ).c_str());
+void ImageOverlay::brushFlush(bool force) {
+    if (!m_brushDirty) return;
+    double t = nowSec();
+    if (!force && t - m_brushClock < 0.07) return;
+    m_brushClock = t;
+    m_brushDirty = false;
+    applyTexture(cur());
 }
 
-bool ImageOverlay::handleKey(enumKeyCodes key, bool shift) {
-    if (key == KEY_F8 && m_sprite && !m_cropEditing) {
-        setEditMode(!m_editMode);
+void ImageOverlay::saveBrush() {
+    auto& L = cur();
+    std::error_code ec;
+    bool any = std::any_of(L.brush.begin(), L.brush.end(), [](uint8_t b) { return b != 0; });
+    if (any) writeBlob(fileOf(L, ".brush"), kBrushMagic, L.w, L.h, 0, L.brush);
+    else std::filesystem::remove(fileOf(L, ".brush"), ec);
+}
+
+void ImageOverlay::clearBrush() {
+    auto& L = cur();
+    std::vector<uint8_t>().swap(L.brush);
+    std::error_code ec;
+    std::filesystem::remove(fileOf(L, ".brush"), ec);
+    applyTexture(L);
+}
+
+// ---------- mode edit, gesture, keybind ----------
+
+bool ImageOverlay::setEditMode(bool on) {
+    if (on) {
+        if (m_editMode) return true;
+        if (!cur().sprite) return false;
+        if (m_brushing) endBrush();
+        auto e = EditOverlay::create();
+        if (!e) return false;
+        e->setZOrder(100500);
+        geode::OverlayManager::get()->addChild(e);
+        m_edit = e;
+        m_editMode = true;
         return true;
     }
-    bool active = m_editMode || m_keyUsers > 0;
-    if (!active || !m_sprite) return false;
-    if (m_cropEditing) return handleCropKey(key, shift);
-
-    auto& s = m_state;
-    float st = shift ? 0.002f : 0.01f;
-    bool rebuilt = false;
-    switch (key) {
-        case KEY_Left: s.x -= st; break;
-        case KEY_Right: s.x += st; break;
-        case KEY_Up: s.y += st; break;
-        case KEY_Down: s.y -= st; break;
-        case KEY_Add: case KEY_OEMPlus: s.scale *= shift ? 1.01f : 1.05f; break;
-        case KEY_Subtract: case KEY_OEMMinus: s.scale /= shift ? 1.01f : 1.05f; break;
-        case KEY_Q: s.rotation -= shift ? 1.f : 5.f; break;
-        case KEY_E: s.rotation += shift ? 1.f : 5.f; break;
-        case KEY_PageUp: s.opacity += 0.05f; break;
-        case KEY_PageDown: s.opacity -= 0.05f; break;
-        case KEY_H: s.flipX = !s.flipX; break;
-        case KEY_V: s.flipY = !s.flipY; break;
-        case KEY_T: cycleRatio(); break;
-        case KEY_R:
-            s.scale = 1.f; s.rotation = 0.f; s.x = 0.5f; s.y = 0.5f;
-            s.opacity = 1.f; s.flipX = false; s.flipY = false;
-            break;
-        case KEY_B: setBgRemove(!s.bgRemove); rebuilt = true; break;
-        case KEY_OEMComma: setBgTransparency(s.bgTransp - 5); rebuilt = true; break;
-        case KEY_OEMPeriod: setBgTransparency(s.bgTransp + 5); rebuilt = true; break;
-        case KEY_Enter: case KEY_Escape:
-            if (m_editMode) { setEditMode(false); return true; }
-            return false;
-        default: return false;
-    }
-    s.scale = std::clamp(s.scale, 0.1f, 5.f);
-    s.opacity = std::clamp(s.opacity, 0.05f, 1.f);
-    s.x = std::clamp(s.x, 0.f, 1.f);
-    s.y = std::clamp(s.y, 0.f, 1.f);
-    if (s.rotation > 180.f) s.rotation -= 360.f;
-    if (s.rotation < -180.f) s.rotation += 360.f;
-    (void)rebuilt;
-    refresh();
-    save();
-    if (onChange) onChange();
+    if (m_edit) { m_edit->removeFromParent(); m_edit = nullptr; }
+    m_editMode = false;
     return true;
 }
+
+void ImageOverlay::dragBy(CCPoint d) {
+    auto win = CCDirector::get()->getWinSize();
+    auto& s = cur().s;
+    s.x = std::clamp(s.x + d.x / win.width, 0.f, 1.f);
+    s.y = std::clamp(s.y + d.y / win.height, 0.f, 1.f);
+    changed();
+}
+
+void ImageOverlay::pinch(float ratio, float rotateDeg) {
+    auto& s = cur().s;
+    s.scale = std::clamp(s.scale * ratio, 0.1f, 5.f);
+    s.rotation += rotateDeg;
+    while (s.rotation > 180.f) s.rotation -= 360.f;
+    while (s.rotation < -180.f) s.rotation += 360.f;
+    changed();
+}
+
+void ImageOverlay::scaleBy(float f) {
+    if (m_cropEditing) return;
+    auto& s = cur().s;
+    s.scale = std::clamp(s.scale * f, 0.1f, 5.f);
+    changed();
+}
+
+void ImageOverlay::nudge(float dx, float dy, bool shift) {
+    if (m_cropEditing) {
+        cropAdjust((dx + dy) * (shift ? 0.002f : 0.01f));
+        return;
+    }
+    float st = shift ? 0.002f : 0.01f;
+    auto& s = cur().s;
+    s.x = std::clamp(s.x + dx * st, 0.f, 1.f);
+    s.y = std::clamp(s.y + dy * st, 0.f, 1.f);
+    changed();
+}
+
+void ImageOverlay::rotateBy(float deg) {
+    if (m_cropEditing) { cropCycleSide(deg > 0 ? 1 : -1); return; }
+    pinch(1.f, deg);
+}
+
+void ImageOverlay::opacityBy(float d) {
+    auto& s = cur().s;
+    s.opacity = std::clamp(s.opacity + d, 0.05f, 1.f);
+    changed();
+}
+
+void ImageOverlay::toggleFlipX() { auto& s = cur().s; s.flipX = !s.flipX; changed(); }
+void ImageOverlay::toggleFlipY() { auto& s = cur().s; s.flipY = !s.flipY; changed(); }
