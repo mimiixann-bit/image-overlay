@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <fstream>
+#include "Segment.hpp"
 
 ImageOverlay* ImageOverlay::get() {
     static ImageOverlay inst;
@@ -23,7 +25,7 @@ void ImageOverlay::load() {
     m_state.flipY    = m->getSavedValue<bool>("flipy", false);
     m_state.file     = m->getSavedValue<std::string>("file", "");
     m_state.bgRemove = m->getSavedValue<bool>("bgremove", false);
-    m_state.bgTol    = m->getSavedValue<int>("bgtol", 30);
+    m_state.bgTransp = m->getSavedValue<int>("bgtransp", 100);
     m_state.ratioMode = m->getSavedValue<int>("ratio", 0);
     m_state.crop[0]  = m->getSavedValue<float>("cropL", 0.f);
     m_state.crop[1]  = m->getSavedValue<float>("cropR", 0.f);
@@ -43,7 +45,7 @@ void ImageOverlay::save() {
     m->setSavedValue("flipy", m_state.flipY);
     m->setSavedValue("file", m_state.file);
     m->setSavedValue("bgremove", m_state.bgRemove);
-    m->setSavedValue("bgtol", m_state.bgTol);
+    m->setSavedValue("bgtransp", m_state.bgTransp);
     m->setSavedValue("ratio", m_state.ratioMode);
     m->setSavedValue("cropL", m_state.crop[0]);
     m->setSavedValue("cropR", m_state.crop[1]);
@@ -73,6 +75,8 @@ void ImageOverlay::importImage(std::filesystem::path const& src) {
         return;
     }
     m_state.file = name;
+    m_cutKey.clear(); m_cut.clear(); m_srcPx.clear();
+    std::filesystem::remove(Mod::get()->getSaveDir() / "overlay.cut", ec);
     // gambar baru: crop dan rasio dikembalikan
     for (auto& c : m_state.crop) c = 0.f;
     m_state.ratioMode = 0;
@@ -99,83 +103,97 @@ void ImageOverlay::setEnabled(bool on) {
 
 // ---------- hapus background ----------
 
+namespace {
+    constexpr uint32_t kCutMagic = 0x54434F49; // "IOCT"
+
+    bool readCutCache(std::filesystem::path const& p, int w, int h, uint64_t srcSize, std::vector<uint8_t>& out) {
+        std::ifstream f(p, std::ios::binary);
+        if (!f) return false;
+        uint32_t magic = 0; int cw = 0, ch = 0; uint64_t sz = 0;
+        f.read((char*)&magic, 4); f.read((char*)&cw, 4); f.read((char*)&ch, 4); f.read((char*)&sz, 8);
+        if (!f || magic != kCutMagic || cw != w || ch != h || sz != srcSize) return false;
+        out.resize((size_t)w * h);
+        f.read((char*)out.data(), out.size());
+        return (bool)f;
+    }
+
+    void writeCutCache(std::filesystem::path const& p, int w, int h, uint64_t srcSize, std::vector<uint8_t> const& data) {
+        std::ofstream f(p, std::ios::binary | std::ios::trunc);
+        if (!f) return;
+        f.write((char const*)&kCutMagic, 4); f.write((char const*)&w, 4); f.write((char const*)&h, 4);
+        f.write((char const*)&srcSize, 8);
+        f.write((char const*)data.data(), data.size());
+    }
+}
+
 Ref<CCTexture2D> ImageOverlay::buildTexture() {
     auto path = (Mod::get()->getSaveDir() / m_state.file).string();
     auto plain = [&]() -> Ref<CCTexture2D> {
         return CCTextureCache::get()->addImage(path.c_str(), false);
     };
-    if (!m_state.bgRemove) return plain();
-
-    auto img = new CCImage();
-    img->autorelease();
-    if (!img->initWithImageFile(path.c_str(), CCImage::kFmtUnKnown)) return plain();
-
-    int w = img->getWidth(), h = img->getHeight();
-    unsigned char* src = img->getData();
-    int len = img->getDataLen();
-    if (w <= 0 || h <= 0 || !src) return plain();
-    int bpp = len / (w * h);
-    if (bpp != 3 && bpp != 4) return plain();
-
-    std::vector<uint8_t> px((size_t)w * h * 4);
-    for (size_t i = 0; i < (size_t)w * h; i++) {
-        px[i * 4 + 0] = src[i * bpp + 0];
-        px[i * 4 + 1] = src[i * bpp + 1];
-        px[i * 4 + 2] = src[i * bpp + 2];
-        px[i * 4 + 3] = bpp == 4 ? src[i * bpp + 3] : 255;
+    if (!m_state.bgRemove) {
+        // bebaskan memori hasil pemrosesan
+        std::vector<uint8_t>().swap(m_srcPx);
+        std::vector<uint8_t>().swap(m_cut);
+        m_cutKey.clear();
+        return plain();
     }
-    auto at = [&](int x, int y) { return &px[((size_t)y * w + x) * 4]; };
 
-    // warna acuan = rata-rata 4 sudut
-    int cx[4] = {0, w - 1, 0, w - 1}, cy[4] = {0, 0, h - 1, h - 1};
-    int rr = 0, gg = 0, bb = 0;
-    for (int k = 0; k < 4; k++) {
-        auto p = at(cx[k], cy[k]);
-        rr += p[0]; gg += p[1]; bb += p[2];
-    }
-    rr /= 4; gg /= 4; bb /= 4;
-    float thr = m_state.bgTol * 2.55f;
+    std::error_code ec;
+    uint64_t fsize = std::filesystem::file_size(path, ec);
+    std::string key = fmt::format("{}|{}", m_state.file, fsize);
 
-    auto close = [&](uint8_t* p) {
-        if (p[3] == 0) return true;
-        float d = (std::abs(p[0] - rr) + std::abs(p[1] - gg) + std::abs(p[2] - bb)) / 3.f;
-        return d <= thr;
-    };
+    if (m_cutKey != key || m_srcPx.empty() || m_cut.empty()) {
+        auto img = new CCImage();
+        img->autorelease();
+        if (!img->initWithImageFile(path.c_str(), CCImage::kFmtUnKnown)) return plain();
+        int w = img->getWidth(), h = img->getHeight();
+        unsigned char* src = img->getData();
+        int len = img->getDataLen();
+        if (w <= 0 || h <= 0 || !src) return plain();
+        int bpp = len / (w * h);
+        if (bpp != 3 && bpp != 4) return plain();
 
-    std::vector<uint8_t> mask((size_t)w * h, 0);
-    std::vector<size_t> stack;
-    auto push = [&](int x, int y) {
-        size_t i = (size_t)y * w + x;
-        if (mask[i] || !close(at(x, y))) return;
-        mask[i] = 1;
-        stack.push_back(i);
-    };
-    for (int x = 0; x < w; x++) { push(x, 0); push(x, h - 1); }
-    for (int y = 0; y < h; y++) { push(0, y); push(w - 1, y); }
-    while (!stack.empty()) {
-        size_t i = stack.back(); stack.pop_back();
-        int x = (int)(i % w), y = (int)(i / w);
-        if (x > 0) push(x - 1, y);
-        if (x < w - 1) push(x + 1, y);
-        if (y > 0) push(x, y - 1);
-        if (y < h - 1) push(x, y + 1);
-    }
-    for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
-            size_t i = (size_t)y * w + x;
-            auto p = at(x, y);
-            if (mask[i]) {
-                p[0] = p[1] = p[2] = p[3] = 0;
-            } else {
-                bool nb = (x > 0 && mask[i - 1]) || (x < w - 1 && mask[i + 1]) ||
-                          (y > 0 && mask[i - w]) || (y < h - 1 && mask[i + w]);
-                if (nb) p[3] = p[3] / 2; // tepi dihaluskan
-            }
+        std::vector<uint8_t> px((size_t)w * h * 4);
+        for (size_t i = 0; i < (size_t)w * h; i++) {
+            px[i * 4 + 0] = src[i * bpp + 0];
+            px[i * 4 + 1] = src[i * bpp + 1];
+            px[i * 4 + 2] = src[i * bpp + 2];
+            px[i * 4 + 3] = bpp == 4 ? src[i * bpp + 3] : 255;
         }
+
+        std::vector<uint8_t> cut;
+        auto cachePath = Mod::get()->getSaveDir() / "overlay.cut";
+        if (!readCutCache(cachePath, w, h, fsize, cut)) {
+            cut = seg::cutSubject(px.data(), w, h);   // sekitar 1 detik untuk gambar besar
+            if (cut.empty()) {
+                m_state.bgRemove = false;
+                save();
+                FLAlertLayer::create("Subjek tidak terdeteksi",
+                    "Mod tidak bisa menemukan subjek di gambar ini. Coba gambar dengan subjek yang jelas di tengah, "
+                    "atau hapus background-nya dulu dengan alat lain lalu impor PNG transparan.", "OK")->show();
+                return plain();
+            }
+            writeCutCache(cachePath, w, h, fsize, cut);
+        }
+        m_srcPx = std::move(px);
+        m_cut = std::move(cut);
+        m_cw = w; m_ch = h;
+        m_cutKey = key;
+    }
+
+    // transparansi BG: 100% = latar hilang total, 0% = latar tampil seperti asli
+    int w = m_cw, h = m_ch;
+    float keepBg = 1.f - m_state.bgTransp / 100.f;
+    std::vector<uint8_t> out = m_srcPx;
+    for (size_t i = 0; i < (size_t)w * h; i++) {
+        float c = m_cut[i] / 255.f;
+        float a = c + (1.f - c) * keepBg;
+        out[i * 4 + 3] = (uint8_t)std::lround(out[i * 4 + 3] * a);
     }
 
     auto tex = new CCTexture2D();
-    if (!tex->initWithData(px.data(), kCCTexture2DPixelFormat_RGBA8888, w, h, CCSize((float)w, (float)h))) {
+    if (!tex->initWithData(out.data(), kCCTexture2DPixelFormat_RGBA8888, w, h, CCSize((float)w, (float)h))) {
         delete tex;
         return plain();
     }
@@ -194,10 +212,10 @@ void ImageOverlay::setBgRemove(bool on) {
     save();
 }
 
-void ImageOverlay::setBgTolerance(int tol) {
-    tol = std::clamp(tol, 0, 100);
-    if (tol == m_state.bgTol) return;
-    m_state.bgTol = tol;
+void ImageOverlay::setBgTransparency(int pct) {
+    pct = std::clamp(pct, 0, 100);
+    if (pct == m_state.bgTransp) return;
+    m_state.bgTransp = pct;
     if (m_state.bgRemove) rebuild();
     save();
 }
@@ -395,10 +413,10 @@ void ImageOverlay::updateHint() {
     m_hint->setString(fmt::format(
         "MODE EDIT  (Enter / Esc / F8 = selesai)\n"
         "Panah=geser  +/-=ukuran  Q/E=putar  PgUp/PgDn=transparan  Shift=halus\n"
-        "H/V=flip  B=hapus BG  ,/.=toleransi  T=rasio  R=reset\n"
-        "Ukuran {:.2f}x | Putar {:.0f} | Posisi {:.0f}%,{:.0f}% | Transparan {:.0f}% | BG {} ({}) | Rasio {}",
+        "H/V=flip  B=hapus BG  ,/.=transparansi BG  T=rasio  R=reset\n"
+        "Ukuran {:.2f}x | Putar {:.0f} | Posisi {:.0f}%,{:.0f}% | Transparan {:.0f}% | BG {} (transparan {}%) | Rasio {}",
         s.scale, s.rotation, s.x * 100.f, s.y * 100.f, s.opacity * 100.f,
-        s.bgRemove ? "hapus" : "asli", s.bgTol, ratioName()
+        s.bgRemove ? "hapus" : "asli", s.bgTransp, ratioName()
     ).c_str());
 }
 
@@ -433,8 +451,8 @@ bool ImageOverlay::handleKey(enumKeyCodes key, bool shift) {
             s.opacity = 1.f; s.flipX = false; s.flipY = false;
             break;
         case KEY_B: setBgRemove(!s.bgRemove); rebuilt = true; break;
-        case KEY_OEMComma: setBgTolerance(s.bgTol - 5); rebuilt = true; break;
-        case KEY_OEMPeriod: setBgTolerance(s.bgTol + 5); rebuilt = true; break;
+        case KEY_OEMComma: setBgTransparency(s.bgTransp - 5); rebuilt = true; break;
+        case KEY_OEMPeriod: setBgTransparency(s.bgTransp + 5); rebuilt = true; break;
         case KEY_Enter: case KEY_Escape:
             if (m_editMode) { setEditMode(false); return true; }
             return false;

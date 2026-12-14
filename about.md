@@ -17,7 +17,7 @@ Buka popup atau tekan **F8** di mana saja untuk masuk *Mode Edit*.
 | PgUp / PgDn | Transparansi |
 | H / V | Flip horizontal / vertikal |
 | B | Hapus background on/off |
-| , / . | Toleransi hapus background |
+| , / . | Transparansi background (0% tampil, 100% hilang) |
 | T | Ganti rasio (16:9 ke 9:16) |
 | R | Reset posisi, ukuran, putaran |
 | Shift | Langkah lebih halus |

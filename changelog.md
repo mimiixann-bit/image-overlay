@@ -1,3 +1,6 @@
+# v1.3.1
+- Hapus background sekarang mendeteksi subjek (orang/karakter) di tengah gambar, bukan sekadar warna latar
+- Slider "Toleransi" diganti "Transparan BG": 100% = latar hilang total, 0% = latar tampil
 # v1.3.0
 - Menu baru dengan tab (Gambar, Atur, Info)
 - Bola melayang (HP) dan keybind K (PC)

@@ -14,7 +14,7 @@ struct OverlayState {
     bool flipY = false;
     std::string file;
     bool bgRemove = false;  // hapus background
-    int bgTol = 30;         // toleransi 0-100
+    int bgTransp = 100;     // transparansi background 0-100 (100 = latar hilang total)
     int ratioMode = 0;      // 0 asli, 1 tukar (regang), 2 tukar (potong tengah)
     float crop[4] = {0, 0, 0, 0}; // kiri, kanan, atas, bawah (pecahan yang dibuang)
 };
@@ -35,7 +35,7 @@ public:
 
     // hapus background
     void setBgRemove(bool on);
-    void setBgTolerance(int tol);
+    void setBgTransparency(int pct);
 
     // rasio
     void cycleRatio();
@@ -68,6 +68,10 @@ private:
     Ref<CCDrawNode> m_outline;
     Ref<CCLabelBMFont> m_hint;
     bool m_loaded = false;
+    std::vector<uint8_t> m_srcPx;   // piksel asli (RGBA) untuk hapus background
+    std::vector<uint8_t> m_cut;     // alpha hasil pemisahan subjek
+    std::string m_cutKey;
+    int m_cw = 0, m_ch = 0;
     bool m_editMode = false;
     bool m_cropEditing = false;
     int m_keyUsers = 0;

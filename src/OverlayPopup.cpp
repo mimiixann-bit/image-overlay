@@ -8,7 +8,7 @@
 static OverlayPopup* s_current = nullptr;
 
 namespace {
-    // idx: 0 ukuran, 1 putar, 2 x, 3 y, 4 transparan, 5 toleransi bg
+    // idx: 0 ukuran, 1 putar, 2 x, 3 y, 4 transparan, 5 transparansi bg
     struct Range { float lo, hi; };
     constexpr Range R[6] = { {0.1f, 5.f}, {-180.f, 180.f}, {0.f, 1.f}, {0.f, 1.f}, {0.05f, 1.f}, {0.f, 100.f} };
 
@@ -19,7 +19,7 @@ namespace {
             case 2: return s.x;
             case 3: return s.y;
             case 4: return s.opacity;
-            default: return (float)s.bgTol;
+            default: return (float)s.bgTransp;
         }
     }
     float toSlider(int i, float v) { return (v - R[i].lo) / (R[i].hi - R[i].lo); }
@@ -27,7 +27,8 @@ namespace {
     std::string fmtVal(int i, float v) {
         switch (i) {
             case 0: return fmt::format("{:.2f}x", v);
-            case 1: case 5: return fmt::format("{:.0f}", v);
+            case 1: return fmt::format("{:.0f}", v);
+            case 5: return fmt::format("{:.0f}%", v);
             default: return fmt::format("{:.0f}%", v * 100.f);
         }
     }
@@ -102,7 +103,7 @@ bool OverlayPopup::init() {
     this->addButton(0, "Pilih Gambar", "GJ_button_01.png", menu_selector(OverlayPopup::onPick), size.width / 2.f, 202.f);
     m_enableToggle = this->addToggle(0, "Aktifkan", menu_selector(OverlayPopup::onEnable), 75.f, 162.f);
     m_bgToggle = this->addToggle(0, "Hapus BG", menu_selector(OverlayPopup::onBg), 235.f, 162.f);
-    this->addSliderRow(0, 5, "Toleransi", 124.f);
+    this->addSliderRow(0, 5, "Transparan BG", 124.f);
     this->addButton(0, "Rasio", "GJ_button_02.png", menu_selector(OverlayPopup::onRatio), 120.f, 84.f);
     this->addButton(0, "Crop", "GJ_button_02.png", menu_selector(OverlayPopup::onCrop), 280.f, 84.f);
     m_statusLabel = CCLabelBMFont::create("", "chatFont.fnt");
@@ -127,7 +128,7 @@ bool OverlayPopup::init() {
         "Panah = geser     + / - = ukuran\n"
         "Q / E = putar     PgUp / PgDn = transparan\n"
         "H / V = flip      B = hapus background\n"
-        ", / . = toleransi T = ganti rasio\n"
+        ", / . = transparansi BG   T = rasio\n"
         "R = reset         Shift = lebih halus",
         "chatFont.fnt");
     info->setScale(0.62f);
@@ -242,7 +243,7 @@ void OverlayPopup::onSlider(CCObject* sender) {
         case 2: s.x = v; break;
         case 3: s.y = v; break;
         case 4: s.opacity = v; break;
-        default: mgr->setBgTolerance((int)std::round(v)); break;
+        default: mgr->setBgTransparency((int)std::round(v)); break;
     }
     m_valueLabels[i]->setString(fmtVal(i, v).c_str());
     mgr->refresh();
