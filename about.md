@@ -2,7 +2,9 @@
 Dibuat oleh **mimiixann**.
 
 Tampilkan gambar di atas layar Geometry Dash (menu, level, pause) sampai dimatikan.
-Buka lewat tombol logo di menu utama atau layar pause.
+Buka menu:
+- **PC:** tekan **K** (bisa diganti di pengaturan mod) atau klik tombol logo di menu utama.
+- **Android:** sentuh **bola melayang**. Geser untuk memindahkannya ke mana saja.
 
 ## Kontrol keyboard (PC)
 Buka popup atau tekan **F8** di mana saja untuk masuk *Mode Edit*.

@@ -1,3 +1,7 @@
+# v1.3.0
+- Menu baru dengan tab (Gambar, Atur, Info)
+- Bola melayang (HP) dan keybind K (PC)
+- Ikon menu utama dibuat bulat dan sejajar tombol lain; tombol di layar pause dihapus
 # v1.2.0
 - Developer jadi mimiixann
 - Hapus background, Mode Edit keyboard (F8), tukar rasio, crop dengan peringatan
