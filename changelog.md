@@ -1,3 +1,6 @@
+# v1.3.2
+- Perbaiki hapus background yang tidak pernah jalan: ukuran data gambar salah dihitung sehingga proses berhenti diam-diam
+- Sekarang ada pesan error jelas kalau pemrosesan gagal
 # v1.3.1
 - Hapus background sekarang mendeteksi subjek (orang/karakter) di tengah gambar, bukan sekadar warna latar
 - Slider "Toleransi" diganti "Transparan BG": 100% = latar hilang total, 0% = latar tampil

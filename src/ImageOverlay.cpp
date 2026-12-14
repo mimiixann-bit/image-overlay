@@ -144,15 +144,29 @@ Ref<CCTexture2D> ImageOverlay::buildTexture() {
     std::string key = fmt::format("{}|{}", m_state.file, fsize);
 
     if (m_cutKey != key || m_srcPx.empty() || m_cut.empty()) {
+        auto fail = [&](char const* why) -> Ref<CCTexture2D> {
+            log::error("Hapus BG gagal: {}", why);
+            m_state.bgRemove = false;
+            save();
+            FLAlertLayer::create("Hapus BG gagal",
+                fmt::format("Gambar tidak bisa diproses ({}). Hapus background dinonaktifkan.", why).c_str(), "OK")->show();
+            return plain();
+        };
+
+        auto ext = std::filesystem::path(path).extension().string();
+        for (auto& ch : ext) ch = (char)std::tolower((unsigned char)ch);
+        auto fmtType = CCImage::kFmtUnKnown;
+        if (ext == ".png") fmtType = CCImage::kFmtPng;
+        else if (ext == ".jpg" || ext == ".jpeg") fmtType = CCImage::kFmtJpg;
+
         auto img = new CCImage();
         img->autorelease();
-        if (!img->initWithImageFile(path.c_str(), CCImage::kFmtUnKnown)) return plain();
+        if (!img->initWithImageFile(path.c_str(), fmtType)) return fail("format tidak terbaca");
         int w = img->getWidth(), h = img->getHeight();
         unsigned char* src = img->getData();
-        int len = img->getDataLen();
-        if (w <= 0 || h <= 0 || !src) return plain();
-        int bpp = len / (w * h);
-        if (bpp != 3 && bpp != 4) return plain();
+        if (w <= 0 || h <= 0 || !src) return fail("data gambar kosong");
+        // catatan: CCImage::getDataLen() hanya jumlah piksel (w*h), bukan byte
+        int bpp = img->hasAlpha() ? 4 : 3;
 
         std::vector<uint8_t> px((size_t)w * h * 4);
         for (size_t i = 0; i < (size_t)w * h; i++) {
