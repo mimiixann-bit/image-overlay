@@ -1,13 +1,7 @@
 #pragma once
 #include <Geode/Geode.hpp>
-#include <Geode/ui/Notification.hpp>
 #include <functional>
-#include <memory>
-#include <vector>
 using namespace geode::prelude;
-
-class EditOverlay;
-class BrushLayer;
 
 struct OverlayState {
     bool enabled = false;
@@ -19,37 +13,17 @@ struct OverlayState {
     bool flipX = false;
     bool flipY = false;
     std::string file;
-    bool bgRemove = false;  // hapus background otomatis (deteksi subjek)
-    int bgTransp = 100;     // transparansi background 0-100 (100 = hilang total)
+    bool bgRemove = false;  // hapus background
+    int bgTol = 30;         // toleransi 0-100
     int ratioMode = 0;      // 0 asli, 1 tukar (regang), 2 tukar (potong tengah)
-    float crop[4] = {0, 0, 0, 0}; // kiri, kanan, atas, bawah
-};
-
-struct Layer {
-    int id = 0;
-    OverlayState s;
-    Ref<CCSprite> sprite;
-    Ref<CCTexture2D> tex;
-    Ref<CCDrawNode> outline;
-    std::vector<uint8_t> px;     // RGBA (sudah dibatasi ukurannya)
-    std::vector<uint8_t> cut;    // alpha hasil deteksi subjek (kosong = belum ada)
-    std::vector<uint8_t> brush;  // 0 normal, 1 dihapus kuas, 2 dipulihkan kuas
-    int w = 0, h = 0;
-    bool busy = false;
-    int job = 0;
-    CCRect region;               // area tekstur yang tampil (poin)
+    float crop[4] = {0, 0, 0, 0}; // kiri, kanan, atas, bawah (pecahan yang dibuang)
 };
 
 class ImageOverlay {
 public:
     static ImageOverlay* get();
-
-    Layer& cur();
-    OverlayState& state() { return cur().s; }
-    int layerCount() const { return (int)m_layers.size(); }
-    int layerIndex() const { return m_sel; }
-    bool hasImage() { return !cur().s.file.empty(); }
-    bool hasSprite() { return cur().sprite != nullptr; }
+    OverlayState& state() { return m_state; }
+    bool hasImage() const { return !m_state.file.empty(); }
 
     void load();
     void save();
@@ -59,22 +33,15 @@ public:
     void refresh();
     void resetTransform();
 
-    // layer
-    void addLayer();
-    void removeLayer();
-    void selectLayer(int i);
-    void moveLayer(int dir);
-    int hitLayer(CCPoint world);   // indeks layer yang tersentuh, -1 kalau tidak ada
-
     // hapus background
     void setBgRemove(bool on);
-    void setBgTransparency(int pct);
+    void setBgTolerance(int tol);
 
     // rasio
     void cycleRatio();
-    char const* ratioName();
+    char const* ratioName() const;
 
-    // crop
+    // crop (non-destruktif: file asli tidak diubah)
     void beginCropEdit();
     void endCropEdit();
     bool cropEditing() const { return m_cropEditing; }
@@ -83,80 +50,33 @@ public:
     void cropPreviewChanged();
     void applyCrop();
     void resetCrop();
-    bool hasCrop();
-    void cropAdjust(float d);
-    void cropCycleSide(int dir);
+    bool hasCrop() const;
 
-    // kuas
-    bool beginBrush();
-    void endBrush();
-    bool brushing() const { return m_brushing; }
-    void paint(CCPoint world, float radiusWorld, uint8_t mode);
-    void brushFlush(bool force);
-    void saveBrush();
-    void clearBrush();
-
-    // edit (keyboard, sentuhan, scroll)
-    bool setEditMode(bool on);
+    // keyboard
+    bool handleKey(enumKeyCodes key, bool shift);
+    void setEditMode(bool on);
     bool editMode() const { return m_editMode; }
-    bool editContext() const { return m_editMode || m_keyUsers > 0 || m_cropEditing; }
     void addKeyUser(int d) { m_keyUsers += d; if (m_keyUsers < 0) m_keyUsers = 0; }
-    void dragBy(CCPoint delta);
-    void pinch(float ratio, float rotateDeg);
-    void scaleBy(float factor);
-    void nudge(float dx, float dy, bool shift);
-    void rotateBy(float deg);
-    void opacityBy(float d);
-    void toggleFlipX();
-    void toggleFlipY();
-    void toggleBg();
-    void toggleOverlay();
-    void transpBy(int d);
 
-    // tampil/sembunyi menurut tempat (level / creator) dan pemeriksaan tiap frame
-    bool hideInLevel() const { return m_hideLevel; }
-    bool hideInEditor() const { return m_hideEditor; }
-    void setHideInLevel(bool on);
-    void setHideInEditor(bool on);
-    void tick();
-    void onCutDone(int id, int token, std::vector<uint8_t> cut);
-
-    std::function<void()> onChange;
-    std::function<void()> onCropChange;
+    std::function<void()> onChange;      // sinkron popup utama
+    std::function<void()> onCropChange;  // sinkron popup crop
 
 private:
-    std::vector<std::unique_ptr<Layer>> m_layers;
-    int m_sel = 0;
-    int m_nextId = 1;
+    OverlayState m_state;
+    Ref<CCSprite> m_sprite;
+    Ref<CCTexture2D> m_tex;
+    Ref<CCDrawNode> m_outline;
+    Ref<CCLabelBMFont> m_hint;
     bool m_loaded = false;
-    bool m_hideLevel = false;
-    bool m_hideEditor = false;
-    Ref<CCNode> m_ticker;
     bool m_editMode = false;
     bool m_cropEditing = false;
-    bool m_brushing = false;
-    bool m_brushDirty = false;
-    double m_brushClock = 0.0;
     int m_keyUsers = 0;
-    int m_jobs = 0;
     float m_pc[4] = {0, 0, 0, 0};
-    Ref<Notification> m_note;
-    Ref<CCNode> m_edit;        // EditOverlay
-    Ref<CCNode> m_brushLayer;  // BrushLayer
 
-    Layer* byId(int id);
-    void readState(OverlayState& s, std::string const& prefix);
-    void writeState(OverlayState const& s, std::string const& prefix);
-    bool ensureLoaded(Layer& L);
-    void createSprite(Layer& L);
-    void destroySprite(Layer& L);
-    void refreshLayer(Layer& L);
-    void applyTexture(Layer& L);
-    Ref<CCTexture2D> compose(Layer& L);
-    void startCutJob(Layer& L);
-    void showNote();
-    void hideNoteIfIdle();
-    void updateZ();
-    void changed();
-    std::filesystem::path fileOf(Layer& L, char const* ext);
+    Ref<CCTexture2D> buildTexture();
+    void createSprite();
+    void destroySprite();
+    void rebuild();
+    bool handleCropKey(enumKeyCodes key, bool shift);
+    void updateHint();
 };

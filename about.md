@@ -1,43 +1,24 @@
 # Image Overlay
-By **mimiixann**.
+Dibuat oleh **mimiixann**.
 
-Show images on top of Geometry Dash (menus, levels, pause) until you turn them off.
-The image is always on the topmost layer and stays when you change scenes.
+Tampilkan gambar di atas layar Geometry Dash (menu, level, pause) sampai dimatikan.
+Buka lewat tombol logo di menu utama atau layar pause.
 
-## Features
-- **Layers:** many images at once, each with its own settings. Reorder them in the *Display* tab.
-- **Remove background:** detects the subject (person/character) and removes the rest. Runs in the background with a "Processing..." notice.
-- **Brush:** paint to erase or restore parts of the background by hand.
-- **Crop** (with a warning), **ratio swap** (16:9 and 9:16), flip, rotate, opacity.
-- **Gestures:** in Edit Mode drag with a finger or mouse, pinch or use the mouse wheel to resize, two fingers to rotate.
-- **Hide in level / Hide in creator**, each on or off.
-- **Image size limit:** big images are resized to 1600px to save memory.
-- **Languages:** English (default), Indonesia, Español, Português, Русский.
+## Kontrol keyboard (PC)
+Buka popup atau tekan **F8** di mana saja untuk masuk *Mode Edit*.
 
-## Opening the menu
-- **PC:** press **K** (change it in the mod settings) or click the logo in the main menu.
-- **Phone:** tap the **floating ball**; drag it anywhere.
-
-## Keybinds
-Every action can be rebound in the mod settings. Defaults:
-
-| Action | Key |
+| Tombol | Fungsi |
 |---|---|
-| Open menu | K |
-| Show/hide image | O |
-| Remove background | B |
-| Hide in level / creator | Y / U |
-| Edit mode | F8 |
-| Brush mode | N |
-| Next / previous layer | X / Z |
-| Add / delete layer | Insert / Delete |
-| Move | Arrow keys |
-| Size up / down | ] / [ |
-| Rotate | Q / E |
-| Opacity | PageUp / PageDown |
-| Flip H / V | H / V |
-| Change ratio | T |
-| Reset | R |
-| Background transparency | , / . |
+| Panah | Geser gambar |
+| + / - | Perbesar / perkecil |
+| Q / E | Putar kiri / kanan |
+| PgUp / PgDn | Transparansi |
+| H / V | Flip horizontal / vertikal |
+| B | Hapus background on/off |
+| , / . | Toleransi hapus background |
+| T | Ganti rasio (16:9 ke 9:16) |
+| R | Reset posisi, ukuran, putaran |
+| Shift | Langkah lebih halus |
+| Enter / Esc / F8 | Keluar Mode Edit |
 
-Hold **Shift** for finer steps. Move and size keys work while the menu or Edit Mode is open.
+Di popup Crop: tekan 1-4 untuk pilih sisi (kiri, kanan, atas, bawah), panah untuk mengatur.
