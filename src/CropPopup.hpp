@@ -17,5 +17,7 @@ protected:
     void onCancel(CCObject*);
 public:
     static CropPopup* create();
+    static void toggle();
+    static void closeIfOpen();
     void onClose(CCObject*) override;
 };
