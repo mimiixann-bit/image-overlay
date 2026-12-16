@@ -1,6 +1,7 @@
 # v1.4.1
 - Fixed missing letters (accents and Cyrillic) in Español, Português and Русский: the mod now ships its own font
 - Popups and notifications also use the new font in those languages
+- Remove background rewritten: a built-in AI model (U²-Net) finds the real subject, so hair, fingers, clothes and thin parts stay and only the background is removed. Works on photos, anime, drawings, logos and pixel art (plain backgrounds get a precise cut)
 - Android: picked images are detected by content, cancelled picker no longer shows an error
 # v1.4.0
 - Multi-layer, brush (with scroll/`[`/`]` resize and stretch-accurate coordinates), background removal on a separate thread with a topmost progress notice

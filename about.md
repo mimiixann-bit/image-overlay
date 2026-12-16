@@ -50,3 +50,4 @@ Hold **Shift** for finer steps. Move and size keys work while the menu or Edit M
 
 ## Credits
 Font for Español / Português / Русский: DejaVu Sans (free license, see resources/fonts/LICENSE-DejaVu.txt).
+Background removal model: U²-Net / U²-Netp by Xuebin Qin et al. (Apache License 2.0), converted from the rembg release.

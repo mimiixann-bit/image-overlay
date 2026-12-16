@@ -551,6 +551,7 @@ void ImageOverlay::startCutJob(Layer& L) {
     int token = ++L.job;
     m_jobs++;
     showNote();
+    seg::setModelPath(Mod::get()->getResourcesDir() / "u2netp.bin");
     int id = L.id, w = L.w, h = L.h;
     std::vector<uint8_t> copy = L.px;
     std::thread([copy = std::move(copy), w, h, id, token]() mutable {

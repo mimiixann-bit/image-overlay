@@ -12,6 +12,9 @@
   "developer": "mimiixann",
   "description": "Show images on top of Geometry Dash. Layers, background removal, brush, crop, ratio swap, gestures, keybinds and 5 languages.",
   "resources": {
+    "files": [
+      "resources/u2netp.bin"
+    ],
     "sprites": [
       "resources/*.png"
     ],

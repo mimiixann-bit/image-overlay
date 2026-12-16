@@ -4,6 +4,10 @@
 #include <climits>
 #include <cmath>
 #include <numeric>
+#include <filesystem>
+#include <mutex>
+#include <thread>
+#include "U2Net.hpp"
 
 namespace seg {
 namespace {
@@ -33,7 +37,7 @@ struct Gmm {
 
 using Col = std::array<float, 3>;
 
-void fitGmm(Gmm& g, std::vector<Col> const& s) {
+void fitGmm(Gmm& g, std::vector<Col> const& s, float reg = 8.f) {
     g = Gmm{};
     int n = (int)s.size();
     int k = std::clamp(n / 20, 1, K);
@@ -88,7 +92,7 @@ void fitGmm(Gmm& g, std::vector<Col> const& s) {
             for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) cov[a * 3 + b] += v[a] * v[b];
         }
         for (int i = 0; i < 9; i++) cov[i] /= cnt;
-        cov[0] += 8; cov[4] += 8; cov[8] += 8; // regularisasi
+        cov[0] += reg; cov[4] += reg; cov[8] += reg; // regularisasi
         double det = cov[0] * (cov[4] * cov[8] - cov[5] * cov[7]) -
                      cov[1] * (cov[3] * cov[8] - cov[5] * cov[6]) +
                      cov[2] * (cov[3] * cov[7] - cov[4] * cov[6]);
@@ -185,7 +189,7 @@ float smoothstep(float a, float b, float x) {
 
 } // namespace
 
-std::vector<uint8_t> cutSubject(uint8_t const* rgba, int w, int h) {
+static std::vector<uint8_t> legacyCut(uint8_t const* rgba, int w, int h) {
     if (w < 8 || h < 8) return {};
 
     // 1) perkecil
@@ -361,6 +365,476 @@ std::vector<uint8_t> cutSubject(uint8_t const* rgba, int w, int h) {
         }
     }
     return out;
+}
+
+
+// =====================================================================
+//  Pemisah latar versi AI: U2-Netp + graph-cut + guided filter + jalur latar polos
+// =====================================================================
+namespace {
+
+std::mutex g_netMutex;
+U2Net g_net;
+std::filesystem::path g_modelPath;
+bool g_modelTried = false;
+
+bool ensureNet() {
+    std::lock_guard<std::mutex> lk(g_netMutex);
+    if (!g_modelTried) {
+        g_modelTried = true;
+        if (!g_modelPath.empty()) g_net.load(g_modelPath);
+    }
+    return g_net.loaded();
+}
+
+int threadCount() {
+    unsigned n = std::thread::hardware_concurrency();
+    return (int)std::clamp<unsigned>(n == 0 ? 2 : n, 1, 4);
+}
+
+// Peta peluang "benda utama": peta penuh 320x320, plus (kalau subjek kecil) peta zoom di sekitar subjek.
+struct ProbMap {
+    std::vector<float> full, zoom;
+    float zx0 = 0, zy0 = 0, zx1 = 1, zy1 = 1;   // kotak zoom (0..1 seluruh gambar)
+    bool hasZoom = false;
+};
+
+float bilin(std::vector<float> const& P, float u, float v) {
+    const int S = U2Net::kSize;
+    float fx = u * S - 0.5f, fy = v * S - 0.5f;
+    int x0 = std::clamp((int)std::floor(fx), 0, S - 1), y0 = std::clamp((int)std::floor(fy), 0, S - 1);
+    int x1 = std::min(S - 1, x0 + 1), y1 = std::min(S - 1, y0 + 1);
+    float tx = std::clamp(fx - x0, 0.f, 1.f), ty = std::clamp(fy - y0, 0.f, 1.f);
+    return (P[(size_t)y0 * S + x0] * (1 - tx) + P[(size_t)y0 * S + x1] * tx) * (1 - ty) +
+           (P[(size_t)y1 * S + x0] * (1 - tx) + P[(size_t)y1 * S + x1] * tx) * ty;
+}
+
+// u,v dalam 0..1 (seluruh gambar)
+float sampleP(ProbMap const& pm, float u, float v) {
+    float a = bilin(pm.full, u, v);
+    if (pm.hasZoom && u >= pm.zx0 && u < pm.zx1 && v >= pm.zy0 && v < pm.zy1) {
+        float b = bilin(pm.zoom, (u - pm.zx0) / (pm.zx1 - pm.zx0), (v - pm.zy0) / (pm.zy1 - pm.zy0));
+        return std::max(a, b);
+    }
+    return a;
+}
+
+// Satu kali jalan jaringan pada kotak [x0,x1)x[y0,y1) piksel gambar -> peta 320x320 (0..1).
+bool runNet(uint8_t const* rgba, int w, int h, int cx0, int cy0, int cx1, int cy1, std::vector<float>& P) {
+    const int S = U2Net::kSize;
+    int cw = cx1 - cx0, ch = cy1 - cy0;
+    std::vector<float> in((size_t)3 * S * S, 0.f);
+    std::vector<uint8_t> have((size_t)S * S, 0);
+    double gr = 0, gg = 0, gb = 0; long gc = 0;
+    for (int ty = 0; ty < S; ty++) {
+        int y0 = cy0 + (int)((long long)ty * ch / S), y1 = std::max(y0 + 1, cy0 + (int)((long long)(ty + 1) * ch / S));
+        for (int tx = 0; tx < S; tx++) {
+            int x0 = cx0 + (int)((long long)tx * cw / S), x1 = std::max(x0 + 1, cx0 + (int)((long long)(tx + 1) * cw / S));
+            double r = 0, g = 0, b = 0; int c = 0;
+            for (int y = y0; y < y1 && y < h; y++)
+                for (int x = x0; x < x1 && x < w; x++) {
+                    auto p = rgba + ((size_t)y * w + x) * 4;
+                    if (p[3] < 10) continue;
+                    r += p[0]; g += p[1]; b += p[2]; c++;
+                }
+            size_t i = (size_t)ty * S + tx;
+            if (c > 0) {
+                in[i] = (float)(r / c); in[S * S + i] = (float)(g / c); in[2 * S * S + i] = (float)(b / c);
+                have[i] = 1; gr += r / c; gg += g / c; gb += b / c; gc++;
+            }
+        }
+    }
+    if (gc == 0) return false;
+    float mr = (float)(gr / gc), mg = (float)(gg / gc), mb = (float)(gb / gc);
+    float mx = 1.f;
+    for (size_t i = 0; i < (size_t)S * S; i++) {
+        if (!have[i]) { in[i] = mr; in[S * S + i] = mg; in[2 * S * S + i] = mb; }
+        mx = std::max({mx, in[i], in[S * S + i], in[2 * S * S + i]});
+    }
+    static const float mean[3] = {0.485f, 0.456f, 0.406f}, sd[3] = {0.229f, 0.224f, 0.225f};
+    for (int c = 0; c < 3; c++)
+        for (size_t i = 0; i < (size_t)S * S; i++)
+            in[(size_t)c * S * S + i] = (in[(size_t)c * S * S + i] / mx - mean[c]) / sd[c];
+    std::vector<float> out;
+    if (!g_net.run(in, out, threadCount())) return false;
+    float lo = 1e30f, hi = -1e30f;
+    for (float v : out) { lo = std::min(lo, v); hi = std::max(hi, v); }
+    if (!(hi - lo > 1e-6f)) return false;
+    P.resize(out.size());
+    for (size_t i = 0; i < out.size(); i++) P[i] = (out[i] - lo) / (hi - lo);
+    return true;
+}
+
+bool computeProb(uint8_t const* rgba, int w, int h, ProbMap& pm) {
+    if (!ensureNet()) return false;
+    const int S = U2Net::kSize;
+    if (!runNet(rgba, w, h, 0, 0, w, h, pm.full)) return false;
+    // subjek kecil di dalam gambar: zoom ke sekitarnya supaya bagian tipis (lengan, jari, rambut) terbaca lebih baik
+    int minx = S, miny = S, maxx = -1, maxy = -1;
+    for (int y = 0; y < S; y++)
+        for (int x = 0; x < S; x++)
+            if (pm.full[(size_t)y * S + x] > 0.12f) {
+                minx = std::min(minx, x); maxx = std::max(maxx, x);
+                miny = std::min(miny, y); maxy = std::max(maxy, y);
+            }
+    if (maxx < 0) return true;
+    float bx0 = (float)minx / S, bx1 = (float)(maxx + 1) / S, by0 = (float)miny / S, by1 = (float)(maxy + 1) / S;
+    float mxg = 0.12f * (bx1 - bx0) + 0.02f, myg = 0.12f * (by1 - by0) + 0.02f;
+    bx0 = std::max(0.f, bx0 - mxg); bx1 = std::min(1.f, bx1 + mxg);
+    by0 = std::max(0.f, by0 - myg); by1 = std::min(1.f, by1 + myg);
+    float area = (bx1 - bx0) * (by1 - by0);
+    int cx0 = (int)std::floor(bx0 * w), cx1 = (int)std::ceil(bx1 * w), cy0 = (int)std::floor(by0 * h), cy1 = (int)std::ceil(by1 * h);
+    if (area > 0.62f || cx1 - cx0 < 48 || cy1 - cy0 < 48) return true;
+    if (runNet(rgba, w, h, cx0, cy0, cx1, cy1, pm.zoom)) {
+        pm.hasZoom = true;
+        pm.zx0 = (float)cx0 / w; pm.zx1 = (float)cx1 / w; pm.zy0 = (float)cy0 / h; pm.zy1 = (float)cy1 / h;
+    }
+    return true;
+}
+
+// ---- guided filter berwarna (He et al.) ----
+void boxMean(float const* src, int W, int H, int r, float* dst, std::vector<float>& tmp) {
+    tmp.resize((size_t)W * H);
+    for (int y = 0; y < H; y++) {
+        double s = 0; int lo = 0, hi = -1;
+        float const* row = src + (size_t)y * W;
+        for (int x = 0; x < W; x++) {
+            int want = std::min(W - 1, x + r);
+            while (hi < want) s += row[++hi];
+            while (lo < x - r) s -= row[lo++];
+            tmp[(size_t)y * W + x] = (float)(s / (hi - lo + 1));
+        }
+    }
+    std::vector<double> cs(W, 0.0);
+    int lo = 0, hi = -1;
+    for (int y = 0; y < H; y++) {
+        int want = std::min(H - 1, y + r);
+        while (hi < want) { hi++; for (int x = 0; x < W; x++) cs[x] += tmp[(size_t)hi * W + x]; }
+        while (lo < y - r) { for (int x = 0; x < W; x++) cs[x] -= tmp[(size_t)lo * W + x]; lo++; }
+        double inv = 1.0 / (hi - lo + 1);
+        for (int x = 0; x < W; x++) dst[(size_t)y * W + x] = (float)(cs[x] * inv);
+    }
+}
+
+// I: 3 kanal (planar, 0..1), p: 1 kanal. Hasil q ditulis ke p.
+void guidedFilterColor(std::vector<float> I[3], std::vector<float>& p, int W, int H, int r, float eps) {
+    size_t N = (size_t)W * H;
+    std::vector<float> tmp, mI[3], mp(N);
+    for (int c = 0; c < 3; c++) { mI[c].resize(N); boxMean(I[c].data(), W, H, r, mI[c].data(), tmp); }
+    boxMean(p.data(), W, H, r, mp.data(), tmp);
+    std::vector<float> cIp[3], var[6], buf(N);
+    for (int c = 0; c < 3; c++) {
+        cIp[c].resize(N);
+        for (size_t i = 0; i < N; i++) buf[i] = I[c][i] * p[i];
+        boxMean(buf.data(), W, H, r, cIp[c].data(), tmp);
+        for (size_t i = 0; i < N; i++) cIp[c][i] -= mI[c][i] * mp[i];
+    }
+    static const int pa[6] = {0, 0, 0, 1, 1, 2}, pb[6] = {0, 1, 2, 1, 2, 2};
+    for (int k = 0; k < 6; k++) {
+        var[k].resize(N);
+        for (size_t i = 0; i < N; i++) buf[i] = I[pa[k]][i] * I[pb[k]][i];
+        boxMean(buf.data(), W, H, r, var[k].data(), tmp);
+        for (size_t i = 0; i < N; i++) var[k][i] -= mI[pa[k]][i] * mI[pb[k]][i];
+    }
+    std::vector<float> a[3] = {std::vector<float>(N), std::vector<float>(N), std::vector<float>(N)}, b(N);
+    for (size_t i = 0; i < N; i++) {
+        float s00 = var[0][i] + eps, s01 = var[1][i], s02 = var[2][i];
+        float s11 = var[3][i] + eps, s12 = var[4][i], s22 = var[5][i] + eps;
+        float c00 = s11 * s22 - s12 * s12, c01 = s02 * s12 - s01 * s22, c02 = s01 * s12 - s02 * s11;
+        float c11 = s00 * s22 - s02 * s02, c12 = s01 * s02 - s00 * s12, c22 = s00 * s11 - s01 * s01;
+        float det = s00 * c00 + s01 * c01 + s02 * c02;
+        float invd = std::fabs(det) > 1e-20f ? 1.f / det : 0.f;
+        float g0 = cIp[0][i], g1 = cIp[1][i], g2 = cIp[2][i];
+        float a0 = (c00 * g0 + c01 * g1 + c02 * g2) * invd;
+        float a1 = (c01 * g0 + c11 * g1 + c12 * g2) * invd;
+        float a2 = (c02 * g0 + c12 * g1 + c22 * g2) * invd;
+        a[0][i] = a0; a[1][i] = a1; a[2][i] = a2;
+        b[i] = mp[i] - a0 * mI[0][i] - a1 * mI[1][i] - a2 * mI[2][i];
+    }
+    std::vector<float> ma[3] = {std::vector<float>(N), std::vector<float>(N), std::vector<float>(N)};
+    for (int c = 0; c < 3; c++) boxMean(a[c].data(), W, H, r, ma[c].data(), tmp);
+    boxMean(b.data(), W, H, r, buf.data(), tmp);
+    for (size_t i = 0; i < N; i++)
+        p[i] = std::clamp(ma[0][i] * I[0][i] + ma[1][i] * I[1][i] + ma[2][i] * I[2][i] + buf[i], 0.f, 1.f);
+}
+
+// Dari mask kasar (grid ws x hs, 0..1) ke alpha resolusi penuh, tepi menempel ke gambar asli.
+std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, std::vector<float> const& m, int ws, int hs) {
+    float s = std::min(1.f, 1000.f / (float)std::max(w, h));
+    int mw = std::max(8, (int)std::lround(w * s)), mh = std::max(8, (int)std::lround(h * s));
+    size_t N = (size_t)mw * mh;
+    std::vector<float> I[3] = {std::vector<float>(N), std::vector<float>(N), std::vector<float>(N)}, p(N);
+    for (int y = 0; y < mh; y++) {
+        int y0 = (int)((long long)y * h / mh), y1 = std::max(y0 + 1, (int)((long long)(y + 1) * h / mh));
+        float fy = (y + 0.5f) * hs / mh - 0.5f;
+        int gy0 = std::clamp((int)std::floor(fy), 0, hs - 1), gy1 = std::min(hs - 1, gy0 + 1);
+        float ty = std::clamp(fy - gy0, 0.f, 1.f);
+        for (int x = 0; x < mw; x++) {
+            int x0 = (int)((long long)x * w / mw), x1 = std::max(x0 + 1, (int)((long long)(x + 1) * w / mw));
+            double r = 0, g = 0, b = 0; int c = 0;
+            for (int yy = y0; yy < y1 && yy < h; yy++)
+                for (int xx = x0; xx < x1 && xx < w; xx++) {
+                    auto q = rgba + ((size_t)yy * w + xx) * 4;
+                    if (q[3] < 10) continue;
+                    r += q[0]; g += q[1]; b += q[2]; c++;
+                }
+            size_t i = (size_t)y * mw + x;
+            if (c) { I[0][i] = (float)(r / c / 255.0); I[1][i] = (float)(g / c / 255.0); I[2][i] = (float)(b / c / 255.0); }
+            float fx = (x + 0.5f) * ws / mw - 0.5f;
+            int gx0 = std::clamp((int)std::floor(fx), 0, ws - 1), gx1 = std::min(ws - 1, gx0 + 1);
+            float tx = std::clamp(fx - gx0, 0.f, 1.f);
+            p[i] = (m[(size_t)gy0 * ws + gx0] * (1 - tx) + m[(size_t)gy0 * ws + gx1] * tx) * (1 - ty) +
+                   (m[(size_t)gy1 * ws + gx0] * (1 - tx) + m[(size_t)gy1 * ws + gx1] * tx) * ty;
+        }
+    }
+    int r = std::max(3, std::max(mw, mh) / 70);
+    guidedFilterColor(I, p, mw, mh, r, 3e-4f);
+    for (auto& v : I) std::vector<float>().swap(v);
+
+    std::vector<uint8_t> out((size_t)w * h, 0);
+    for (int y = 0; y < h; y++) {
+        float fy = (y + 0.5f) * mh / h - 0.5f;
+        int y0 = std::clamp((int)std::floor(fy), 0, mh - 1), y1 = std::min(mh - 1, y0 + 1);
+        float ty = std::clamp(fy - y0, 0.f, 1.f);
+        for (int x = 0; x < w; x++) {
+            auto q = rgba + ((size_t)y * w + x) * 4;
+            if (q[3] < 10) continue;
+            float fx = (x + 0.5f) * mw / w - 0.5f;
+            int x0 = std::clamp((int)std::floor(fx), 0, mw - 1), x1 = std::min(mw - 1, x0 + 1);
+            float tx = std::clamp(fx - x0, 0.f, 1.f);
+            float f = (p[(size_t)y0 * mw + x0] * (1 - tx) + p[(size_t)y0 * mw + x1] * tx) * (1 - ty) +
+                      (p[(size_t)y1 * mw + x0] * (1 - tx) + p[(size_t)y1 * mw + x1] * tx) * ty;
+            out[(size_t)y * w + x] = (uint8_t)std::lround(smoothstep(0.12f, 0.70f, f) * 255.f);
+        }
+    }
+    return out;
+}
+
+// ---- jalur AI: prior dari jaringan saraf + graph-cut warna ----
+std::vector<uint8_t> aiCut(uint8_t const* rgba, int w, int h, ProbMap const& P320) {
+    float sc = std::max(1.f, std::max(w, h) / 224.f);
+    int ws = std::max(8, (int)std::lround(w / sc)), hs = std::max(8, (int)std::lround(h / sc));
+    int N = ws * hs;
+    std::vector<Col> img(N);
+    std::vector<uint8_t> hardBg(N, 0);
+    for (int sy = 0; sy < hs; sy++) {
+        int y0 = (int)((long long)sy * h / hs), y1 = std::max(y0 + 1, (int)((long long)(sy + 1) * h / hs));
+        for (int sx = 0; sx < ws; sx++) {
+            int x0 = (int)((long long)sx * w / ws), x1 = std::max(x0 + 1, (int)((long long)(sx + 1) * w / ws));
+            double r = 0, g = 0, b = 0; int cnt = 0, total = 0;
+            for (int y = y0; y < y1 && y < h; y++)
+                for (int x = x0; x < x1 && x < w; x++) {
+                    auto p = rgba + ((size_t)y * w + x) * 4;
+                    total++;
+                    if (p[3] < 10) continue;
+                    r += p[0]; g += p[1]; b += p[2]; cnt++;
+                }
+            int i = sy * ws + sx;
+            if (cnt * 2 < total || cnt == 0) { hardBg[i] = 1; img[i] = {0, 0, 0}; }
+            else img[i] = {(float)(r / cnt), (float)(g / cnt), (float)(b / cnt)};
+        }
+    }
+    std::vector<float> Pg(N);
+    long conf = 0;
+    for (int y = 0; y < hs; y++)
+        for (int x = 0; x < ws; x++) {
+            int i = y * ws + x;
+            Pg[i] = hardBg[i] ? 0.f : sampleP(P320, (x + 0.5f) / ws, (y + 0.5f) / hs);
+            if (Pg[i] > 0.5f) conf++;
+        }
+    if (conf < N / 200) return {};
+
+    // Alpha lembut dari jaringan: bagian tipis (rambut, jari, lengan) bernilai sedang dan tetap terjaga
+    std::vector<float> m(N);
+    for (int i = 0; i < N; i++) m[i] = hardBg[i] ? 0.f : smoothstep(0.06f, 0.45f, Pg[i]);
+
+    // bersihkan: buang bintik kecil yang tidak yakin; lubang yang menurut jaringan subjek diisi
+    std::vector<int> comp(N, -1), q;
+    for (int i = 0; i < N; i++) if (m[i] > 0.5f && comp[i] < 0) {
+        q.clear(); q.push_back(i); comp[i] = i; double sp = 0;
+        for (size_t qi = 0; qi < q.size(); qi++) {
+            int u = q[qi]; sp += Pg[u];
+            int x = u % ws, y = u / ws;
+            int nb[4] = {x > 0 ? u - 1 : -1, x < ws - 1 ? u + 1 : -1, y > 0 ? u - ws : -1, y < hs - 1 ? u + ws : -1};
+            for (int v : nb) if (v >= 0 && comp[v] < 0 && m[v] > 0.5f) { comp[v] = i; q.push_back(v); }
+        }
+        if ((int)q.size() < std::max(3, N / 500) && sp / q.size() < 0.5) for (int u : q) m[u] = 0.f;
+    }
+    std::fill(comp.begin(), comp.end(), -1);
+    for (int i = 0; i < N; i++) if (m[i] <= 0.5f && comp[i] < 0) {
+        q.clear(); q.push_back(i); comp[i] = i; bool border = false; double sp = 0;
+        for (size_t qi = 0; qi < q.size(); qi++) {
+            int u = q[qi]; sp += Pg[u];
+            int x = u % ws, y = u / ws;
+            if (x == 0 || y == 0 || x == ws - 1 || y == hs - 1 || hardBg[u]) border = true;
+            int nb[4] = {x > 0 ? u - 1 : -1, x < ws - 1 ? u + 1 : -1, y > 0 ? u - ws : -1, y < hs - 1 ? u + ws : -1};
+            for (int v : nb) if (v >= 0 && comp[v] < 0 && m[v] <= 0.5f) { comp[v] = i; q.push_back(v); }
+        }
+        if (!border && sp / q.size() > 0.35) for (int u : q) m[u] = 1.f;
+    }
+    long fg = 0; for (int i = 0; i < N; i++) fg += m[i] > 0.5f;
+    if (fg < N / 200 || fg > N - N / 200) return {};
+    return refineToFullRes(rgba, w, h, m, ws, hs);
+}
+
+// ---- jalur latar polos (anime, logo, pixel art, studio): penyiraman warna dari tepi ----
+std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
+    size_t N = (size_t)w * h;
+    int bw = std::max(1, std::min(w, h) / 100);
+    auto isBorder = [&](int x, int y) { return x < bw || y < bw || x >= w - bw || y >= h - bw; };
+    // warna latar dominan di tepi (histogram 4 bit per kanal)
+    std::vector<int> hist(4096, 0);
+    long opaque = 0, total = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            if (!isBorder(x, y)) { x = std::max(x, w - bw - 1); if (x < w - bw) continue; }
+            auto p = rgba + ((size_t)y * w + x) * 4;
+            total++;
+            if (p[3] < 10) continue;
+            opaque++;
+            hist[(p[0] >> 4) * 256 + (p[1] >> 4) * 16 + (p[2] >> 4)]++;
+        }
+    if (opaque < total / 2 || opaque == 0) return {};
+    int best = (int)(std::max_element(hist.begin(), hist.end()) - hist.begin());
+    double sr = 0, sg = 0, sbb = 0; long sn = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            if (!isBorder(x, y)) { x = std::max(x, w - bw - 1); if (x < w - bw) continue; }
+            auto p = rgba + ((size_t)y * w + x) * 4;
+            if (p[3] < 10) continue;
+            if ((p[0] >> 4) * 256 + (p[1] >> 4) * 16 + (p[2] >> 4) != best) continue;
+            sr += p[0]; sg += p[1]; sbb += p[2]; sn++;
+        }
+    if (sn == 0) return {};
+    float bc[3] = {(float)(sr / sn), (float)(sg / sn), (float)(sbb / sn)};
+    auto dist = [&](uint8_t const* p) {
+        float d0 = p[0] - bc[0], d1 = p[1] - bc[1], d2 = p[2] - bc[2];
+        return std::sqrt(d0 * d0 + d1 * d1 + d2 * d2);
+    };
+    std::vector<float> bd;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            if (!isBorder(x, y)) { x = std::max(x, w - bw - 1); if (x < w - bw) continue; }
+            auto p = rgba + ((size_t)y * w + x) * 4;
+            if (p[3] < 10) continue;
+            float d = dist(p);
+            if (d < 60.f) bd.push_back(d);
+        }
+    if (bd.empty()) return {};
+    std::sort(bd.begin(), bd.end());
+    float p95 = bd[(size_t)(bd.size() * 0.95)];
+    float T = std::clamp(p95 * 1.4f + 6.f, 14.f, 44.f);
+    long near = 0, borderOpaque = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            if (!isBorder(x, y)) { x = std::max(x, w - bw - 1); if (x < w - bw) continue; }
+            auto p = rgba + ((size_t)y * w + x) * 4;
+            if (p[3] < 10) continue;
+            borderOpaque++;
+            if (dist(p) <= T) near++;
+        }
+    if (near < borderOpaque * 0.92) return {};   // bukan latar polos
+
+    auto isBg = [&](size_t i) {
+        auto p = rgba + i * 4;
+        return p[3] < 10 || dist(p) <= T;
+    };
+    std::vector<uint8_t> B(N, 0);        // 1 = latar
+    std::vector<int> q;
+    auto seed = [&](int x, int y) {
+        size_t i = (size_t)y * w + x;
+        if (!B[i] && isBg(i)) { B[i] = 1; q.push_back((int)i); }
+    };
+    for (int x = 0; x < w; x++) { seed(x, 0); seed(x, h - 1); }
+    for (int y = 0; y < h; y++) { seed(0, y); seed(w - 1, y); }
+    for (size_t qi = 0; qi < q.size(); qi++) {
+        int u = q[qi]; int x = u % w, y = u / w;
+        int nb[4] = {x > 0 ? u - 1 : -1, x < w - 1 ? u + 1 : -1, y > 0 ? u - w : -1, y < h - 1 ? u + w : -1};
+        for (int v : nb) if (v >= 0 && !B[v] && isBg((size_t)v)) { B[v] = 1; q.push_back(v); }
+    }
+    std::vector<int>().swap(q);
+
+    // AI memutuskan: warna latar yang "bocor" masuk badan (baju putih di latar putih) dipertahankan,
+    // dan area berwarna latar yang terkurung di antara badan (celah lengan) ikut dibuang
+    ProbMap P;
+    bool haveP = computeProb(rgba, w, h, P);
+    auto probAt = [&](int x, int y) { return sampleP(P, (x + 0.5f) / w, (y + 0.5f) / h); };
+    if (haveP) {
+        // lubang berwarna latar yang tidak terjangkau penyiraman
+        std::vector<uint8_t> seen(N, 0);
+        std::vector<int> cq;
+        for (size_t s0 = 0; s0 < N; s0++) {
+            if (B[s0] || seen[s0] || !isBg(s0)) continue;
+            cq.clear(); cq.push_back((int)s0); seen[s0] = 1; double sp = 0;
+            for (size_t qi = 0; qi < cq.size(); qi++) {
+                int u = cq[qi]; int x = u % w, y = u / w;
+                if ((qi & 15) == 0) sp += probAt(x, y);
+                int nb[4] = {x > 0 ? u - 1 : -1, x < w - 1 ? u + 1 : -1, y > 0 ? u - w : -1, y < h - 1 ? u + w : -1};
+                for (int v : nb) if (v >= 0 && !B[v] && !seen[v] && isBg((size_t)v)) { seen[v] = 1; cq.push_back(v); }
+            }
+            size_t samples = (cq.size() + 15) / 16;
+            if (cq.size() >= 6 && sp / samples < 0.3) for (int u : cq) B[u] = 1;
+        }
+        // kebocoran: piksel latar dengan keyakinan subjek tinggi dikembalikan
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                size_t i = (size_t)y * w + x;
+                if (B[i] && rgba[i * 4 + 3] >= 10 && probAt(x, y) > 0.6f) B[i] = 0;
+            }
+    }
+
+    long removed = 0; for (size_t i = 0; i < N; i++) removed += B[i];
+    if (removed < (long)(N * 0.02) || removed > (long)(N * 0.985)) return {};
+
+    std::vector<uint8_t> out(N, 255);
+    for (size_t i = 0; i < N; i++) if (B[i] || rgba[i * 4 + 3] < 10) out[i] = 0;
+    // tepi halus: piksel dekat latar dinilai dari jaraknya ke warna latar
+    std::vector<uint8_t> nearB = B, nb2;
+    for (int pass = 0; pass < 2; pass++) {
+        nb2 = nearB;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                size_t i = (size_t)y * w + x;
+                if (nearB[i]) continue;
+                bool hit = false;
+                for (int yy = std::max(0, y - 1); yy <= std::min(h - 1, y + 1) && !hit; yy++)
+                    for (int xx = std::max(0, x - 1); xx <= std::min(w - 1, x + 1); xx++)
+                        if (nearB[(size_t)yy * w + xx]) { hit = true; break; }
+                if (hit) nb2[i] = 2;
+            }
+        nearB.swap(nb2);
+    }
+    for (size_t i = 0; i < N; i++) {
+        if (B[i] || nearB[i] != 2 || rgba[i * 4 + 3] < 10) continue;
+        float d = dist(rgba + i * 4);
+        float a = smoothstep(T * 0.5f, T * 2.2f, d);
+        out[i] = (uint8_t)std::lround(a * 255.f);
+    }
+    return out;
+}
+
+} // namespace
+
+void setModelPath(std::filesystem::path const& file) {
+    std::lock_guard<std::mutex> lk(g_netMutex);
+    if (g_modelPath == file) return;
+    g_modelPath = file;
+    g_modelTried = false;
+}
+
+bool modelReady() { return ensureNet(); }
+
+std::vector<uint8_t> cutSubject(uint8_t const* rgba, int w, int h) {
+    if (w < 8 || h < 8) return {};
+    auto flat = flatCut(rgba, w, h);
+    if (!flat.empty()) return flat;
+    ProbMap P;
+    if (computeProb(rgba, w, h, P)) {
+        auto r = aiCut(rgba, w, h, P);
+        if (!r.empty()) return r;
+        return {};
+    }
+    return legacyCut(rgba, w, h);
 }
 
 } // namespace seg
