@@ -31,7 +31,7 @@ void CropPopup::toggle() {
         return;
     }
     if (!ImageOverlay::get()->hasSprite()) {
-        FLAlertLayer::create(lang::tr("Not active").c_str(), lang::tr("Pick an image and enable it first.").c_str(), "OK")->show();
+        lang::alert(lang::tr("Not active"), lang::tr("Pick an image and enable it first."));
         return;
     }
     if (auto p = CropPopup::create()) p->show();
@@ -141,12 +141,11 @@ void CropPopup::onSlider(CCObject* sender) {
 
 void CropPopup::onApply(CCObject*) {
     Ref<CropPopup> self = this;
-    createQuickPopup(
-        lang::tr("Crop Warning").c_str(),
+    lang::confirm(
+        lang::tr("Crop Warning"),
         lang::tr("After cropping, <cy>only the area inside the yellow line</c> is shown.\nThe original file is not changed and you can restore it with <cy>Reset Crop</c>.\n\nContinue?"),
-        lang::tr("Cancel").c_str(), lang::tr("Crop").c_str(),
-        [self](FLAlertLayer*, bool confirmed) {
-            if (!confirmed) return;
+        lang::tr("Cancel"), lang::tr("Crop"),
+        [self]() {
             ImageOverlay::get()->applyCrop();
             self->onClose(nullptr);
         }

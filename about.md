@@ -47,3 +47,6 @@ Every action can be rebound in the mod settings. Defaults:
 | Background transparency | , / . |
 
 Hold **Shift** for finer steps. Move and size keys work while the menu or Edit Mode is open; `[` / `]` and the mouse wheel also resize the brush in Brush Mode.
+
+## Credits
+Font for Español / Português / Русский: DejaVu Sans (free license, see resources/fonts/LICENSE-DejaVu.txt).

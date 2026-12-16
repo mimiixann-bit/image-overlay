@@ -6,7 +6,7 @@
     "mac": "2.2081",
     "ios": "2.2081"
   },
-  "version": "v1.4.0",
+  "version": "v1.4.1",
   "id": "mimiixann.image-overlay",
   "name": "Image Overlay",
   "developer": "mimiixann",
@@ -14,7 +14,14 @@
   "resources": {
     "sprites": [
       "resources/*.png"
-    ]
+    ],
+    "fonts": {
+      "overlay-font": {
+        "path": "resources/fonts/DejaVuSans.ttf",
+        "size": 40,
+        "charset": "32-126,160-383,1024-1119,8211-8230"
+      }
+    }
   },
   "dependencies": {
     "geode.node-ids": ">=1.14.0"

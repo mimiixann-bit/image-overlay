@@ -192,7 +192,7 @@ bool OverlayPopup::init() {
     float lyPos[5] = {118.f, 118.f, 118.f, 82.f, 82.f};
     int curLang = lang::index();
     for (int i = 0; i < 5; i++) {
-        char const* fnt = (i >= 2) ? "chatFont.fnt" : "goldFont.fnt";
+        char const* fnt = (i >= 2) ? lang::overlayFont() : "goldFont.fnt";
         float sc = (i >= 2) ? 0.55f * 2.2f : 0.55f;
         char const* bg = (i == curLang) ? "GJ_button_01.png" : "GJ_button_04.png";
         auto spr = ButtonSprite::create(langLabels[i], 92, 92, sc, true, fnt, bg);
@@ -360,7 +360,7 @@ void OverlayPopup::onHideEditor(CCObject* sender) {
 void OverlayPopup::onRatio(CCObject*) {
     auto mgr = ImageOverlay::get();
     if (!mgr->hasImage()) {
-        FLAlertLayer::create(lang::tr("No image yet").c_str(), lang::tr("Pick an image first.").c_str(), "OK")->show();
+        lang::alert(lang::tr("No image yet"), lang::tr("Pick an image first."));
         return;
     }
     mgr->cycleRatio();
@@ -370,7 +370,7 @@ void OverlayPopup::onRatio(CCObject*) {
 void OverlayPopup::onCrop(CCObject*) {
     auto mgr = ImageOverlay::get();
     if (!mgr->hasSprite()) {
-        FLAlertLayer::create(lang::tr("Not active").c_str(), lang::tr("Pick an image and enable it first.").c_str(), "OK")->show();
+        lang::alert(lang::tr("Not active"), lang::tr("Pick an image and enable it first."));
         return;
     }
     this->onClose(nullptr);
@@ -380,7 +380,7 @@ void OverlayPopup::onCrop(CCObject*) {
 void OverlayPopup::onBrush(CCObject*) {
     auto mgr = ImageOverlay::get();
     if (!mgr->hasSprite()) {
-        FLAlertLayer::create(lang::tr("Not active").c_str(), lang::tr("Pick an image and enable it first.").c_str(), "OK")->show();
+        lang::alert(lang::tr("Not active"), lang::tr("Pick an image and enable it first."));
         return;
     }
     this->onClose(nullptr);
@@ -390,7 +390,7 @@ void OverlayPopup::onBrush(CCObject*) {
 void OverlayPopup::onEditMode(CCObject*) {
     auto mgr = ImageOverlay::get();
     if (!mgr->hasSprite()) {
-        FLAlertLayer::create(lang::tr("Not active").c_str(), lang::tr("Pick an image and enable it first.").c_str(), "OK")->show();
+        lang::alert(lang::tr("Not active"), lang::tr("Pick an image and enable it first."));
         return;
     }
     this->onClose(nullptr);

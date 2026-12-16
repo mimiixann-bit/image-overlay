@@ -320,7 +320,7 @@ void ImageOverlay::importImage(std::filesystem::path const& src) {
     CCTextureCache::get()->removeTextureForKey(dst.string().c_str());
     std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
-        FLAlertLayer::create(lang::tr("Error").c_str(), lang::tr("Could not copy the image.").c_str(), "OK")->show();
+        lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
         return;
     }
     L.s.file = name;
@@ -349,7 +349,7 @@ void ImageOverlay::setEnabled(bool on) {
     if (on) {
         if (L.s.file.empty()) {
             L.s.enabled = false;
-            FLAlertLayer::create(lang::tr("No image yet").c_str(), lang::tr("Pick an image first.").c_str(), "OK")->show();
+            lang::alert(lang::tr("No image yet"), lang::tr("Pick an image first."));
             return;
         }
         if (!L.sprite) createSprite(L);
@@ -378,11 +378,11 @@ bool ImageOverlay::ensureLoaded(Layer& L) {
     if (!decodeFile(path, lim, L.px, L.w, L.h, resized)) {
         L.px.clear();
         log::error("Image Overlay: cannot decode {}", path);
-        FLAlertLayer::create(lang::tr("Error").c_str(), lang::tr("Image could not be read").c_str(), "OK")->show();
+        lang::alert(lang::tr("Error"), lang::tr("Image could not be read"));
         return false;
     }
     if (resized)
-        Notification::create(lang::trf("Image resized to {}px to save memory", lim), NotificationIcon::Info)->show();
+        lang::notice(lang::trf("Image resized to {}px to save memory", lim), NotificationIcon::Info)->show();
     std::vector<uint8_t> b;
     if (readBlob(fileOf(L, ".brush"), kBrushMagic, L.w, L.h, 0, b)) L.brush = std::move(b);
     if (L.s.bgRemove) {
@@ -533,7 +533,7 @@ void ImageOverlay::resetTransform() {
 
 void ImageOverlay::showNote() {
     if (m_note) return;
-    m_note = Notification::create(lang::tr("Processing background..."), NotificationIcon::Loading, 0.f);
+    m_note = lang::notice(lang::tr("Processing background..."), NotificationIcon::Loading, 0.f);
     m_note->show();
     m_note->setZOrder(100800);
 }
@@ -570,9 +570,7 @@ void ImageOverlay::onCutDone(int id, int token, std::vector<uint8_t> cut) {
             if (cut.empty()) {
                 L->s.bgRemove = false;
                 save();
-                FLAlertLayer::create(lang::tr("Subject not detected").c_str(),
-                    lang::tr("The mod could not find a subject in this image. Try an image with a clear subject in the center, or remove the background with another tool and import a transparent PNG.").c_str(),
-                    "OK")->show();
+                lang::alert(lang::tr("Subject not detected"), lang::tr("The mod could not find a subject in this image. Try an image with a clear subject in the center, or remove the background with another tool and import a transparent PNG."));
             } else {
                 L->cut = std::move(cut);
                 std::error_code ec;
