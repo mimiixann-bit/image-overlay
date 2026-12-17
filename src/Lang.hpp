@@ -17,6 +17,8 @@ namespace lang {
     // es/pt/ru memakai chatFont (mendukung aksen dan Sirilik); en/id memakai font GD biasa
     // font bitmap sendiri (Latin + aksen + Sirilik); jatuh ke chatFont kalau file font tidak ada
     char const* overlayFont();
+    // pengali skala supaya font baru tampil sebesar chatFont (diukur saat jalan, tidak bergantung ukuran file font)
+    float overlayK();
     char const* font(char const* latinFont);
     float fs(char const* latinFont, float base);
 

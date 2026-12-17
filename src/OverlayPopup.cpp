@@ -186,13 +186,14 @@ bool OverlayPopup::init() {
     langTitle->setPosition({28.f, 148.f});
     fit(langTitle, 130.f);
     m_pages[3]->addChild(langTitle);
-char const* langLabels[5] = {"English", "Indonesia", "Espa\xC3\xB1" "ol", "Portugu\xC3\xAA" "s", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9"};
+
+    char const* langLabels[5] = {"English", "Indonesia", "Español", "Português", "Русский"};
     float lx[5] = {88.f, 200.f, 312.f, 140.f, 260.f};
     float lyPos[5] = {118.f, 118.f, 118.f, 82.f, 82.f};
     int curLang = lang::index();
     for (int i = 0; i < 5; i++) {
         char const* fnt = (i >= 2) ? lang::overlayFont() : "goldFont.fnt";
-        float sc = (i >= 2) ? 0.55f * 2.2f : 0.55f;
+        float sc = (i >= 2) ? 0.55f * 2.2f * lang::overlayK() : 0.55f;
         char const* bg = (i == curLang) ? "GJ_button_01.png" : "GJ_button_04.png";
         auto spr = ButtonSprite::create(langLabels[i], 92, 92, sc, true, fnt, bg);
         auto btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(OverlayPopup::onLanguage));

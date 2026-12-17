@@ -23,14 +23,14 @@ bool EditOverlay::init() {
     auto win = CCDirector::get()->getWinSize();
     m_hint = CCLabelBMFont::create("", lang::font("chatFont.fnt"));
     m_hint->setAnchorPoint({0.f, 1.f});
-    m_hint->setScale(0.6f);
+    m_hint->setScale(lang::fs("chatFont.fnt", 0.6f));
     m_hint->setOpacity(230);
     m_hint->setPosition({8.f, win.height - 8.f});
     this->addChild(m_hint);
 
     m_status = CCLabelBMFont::create("", lang::font("chatFont.fnt"));
     m_status->setAnchorPoint({0.5f, 0.f});
-    m_status->setScale(0.55f);
+    m_status->setScale(lang::fs("chatFont.fnt", 0.55f));
     m_status->setOpacity(230);
     m_status->setPosition({win.width / 2.f, 52.f});
     this->addChild(m_status);

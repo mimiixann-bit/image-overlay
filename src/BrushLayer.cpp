@@ -26,14 +26,14 @@ bool BrushLayer::init() {
     this->addChild(m_cursor, 5);
 
     auto hint = CCLabelBMFont::create(lang::tr("Paint over the image: Erase hides, Restore brings it back.").c_str(), lang::font("chatFont.fnt"));
-    hint->setScale(0.6f);
+    hint->setScale(lang::fs("chatFont.fnt", 0.6f));
     hint->setOpacity(230);
     hint->setAnchorPoint({0.5f, 1.f});
     hint->setPosition({win.width / 2.f, win.height - 8.f});
     this->addChild(hint);
 
     m_sizeLabel = CCLabelBMFont::create("", lang::font("chatFont.fnt"));
-    m_sizeLabel->setScale(0.55f);
+    m_sizeLabel->setScale(lang::fs("chatFont.fnt", 0.55f));
     m_sizeLabel->setOpacity(230);
     m_sizeLabel->setAnchorPoint({0.5f, 0.f});
     m_sizeLabel->setPosition({win.width / 2.f, 50.f});

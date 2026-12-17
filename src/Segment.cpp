@@ -420,21 +420,6 @@ float sampleP(ProbMap const& pm, float u, float v) {
 }
 
 // Satu kali jalan jaringan pada kotak [x0,x1)x[y0,y1) piksel gambar -> peta 320x320 (0..1).
-bool runModel(std::vector<float> const& in, std::vector<float>& out) {
-    std::lock_guard<std::mutex> lk(g_netMutex);
-
-    if (!g_modelTried) {
-        g_modelTried = true;
-        if (!g_modelPath.empty()) {
-            g_net.load(g_modelPath);
-        }
-    }
-
-    if (!g_net.loaded()) return false;
-
-    // Model loading, model path changes, and inference share this mutex.
-    return g_net.run(in, out, threadCount());
-}
 bool runNet(uint8_t const* rgba, int w, int h, int cx0, int cy0, int cx1, int cy1, std::vector<float>& P) {
     const int S = U2Net::kSize;
     int cw = cx1 - cx0, ch = cy1 - cy0;
@@ -471,7 +456,7 @@ bool runNet(uint8_t const* rgba, int w, int h, int cx0, int cy0, int cx1, int cy
         for (size_t i = 0; i < (size_t)S * S; i++)
             in[(size_t)c * S * S + i] = (in[(size_t)c * S * S + i] / mx - mean[c]) / sd[c];
     std::vector<float> out;
-    if (!runModel(in, out)) return false;
+    if (!g_net.run(in, out, threadCount())) return false;
     float lo = 1e30f, hi = -1e30f;
     for (float v : out) { lo = std::min(lo, v); hi = std::max(hi, v); }
     if (!(hi - lo > 1e-6f)) return false;
@@ -481,6 +466,7 @@ bool runNet(uint8_t const* rgba, int w, int h, int cx0, int cy0, int cx1, int cy
 }
 
 bool computeProb(uint8_t const* rgba, int w, int h, ProbMap& pm) {
+    if (!ensureNet()) return false;
     const int S = U2Net::kSize;
     if (!runNet(rgba, w, h, 0, 0, w, h, pm.full)) return false;
     // subjek kecil di dalam gambar: zoom ke sekitarnya supaya bagian tipis (lengan, jari, rambut) terbaca lebih baik
@@ -701,7 +687,7 @@ std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
     long opaque = 0, total = 0;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            if (!isBorder(x, y)) continue;
+            if (!isBorder(x, y)) { x = std::max(x, w - bw - 1); if (x < w - bw) continue; }
             auto p = rgba + ((size_t)y * w + x) * 4;
             total++;
             if (p[3] < 10) continue;
@@ -713,7 +699,7 @@ std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
     double sr = 0, sg = 0, sbb = 0; long sn = 0;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            if (!isBorder(x, y)) continue;
+            if (!isBorder(x, y)) { x = std::max(x, w - bw - 1); if (x < w - bw) continue; }
             auto p = rgba + ((size_t)y * w + x) * 4;
             if (p[3] < 10) continue;
             if ((p[0] >> 4) * 256 + (p[1] >> 4) * 16 + (p[2] >> 4) != best) continue;
@@ -728,7 +714,7 @@ std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
     std::vector<float> bd;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            if (!isBorder(x, y)) continue;
+            if (!isBorder(x, y)) { x = std::max(x, w - bw - 1); if (x < w - bw) continue; }
             auto p = rgba + ((size_t)y * w + x) * 4;
             if (p[3] < 10) continue;
             float d = dist(p);
@@ -741,7 +727,7 @@ std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
     long nearCount = 0, borderOpaque = 0;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            if (!isBorder(x, y)) continue;
+            if (!isBorder(x, y)) { x = std::max(x, w - bw - 1); if (x < w - bw) continue; }
             auto p = rgba + ((size_t)y * w + x) * 4;
             if (p[3] < 10) continue;
             borderOpaque++;
