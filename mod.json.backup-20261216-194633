@@ -1,0 +1,307 @@
+{
+  "geode": "5.11.2",
+  "gd": {
+    "win": "2.2081",
+    "android": "2.2081",
+    "mac": "2.2081",
+    "ios": "2.2081"
+  },
+  "version": "v1.4.1",
+  "id": "mimiixann.image-overlay",
+  "name": "Image Overlay",
+  "developer": "mimiixann",
+  "description": "Show images on top of Geometry Dash. Layers, background removal, brush, crop, ratio swap, gestures, keybinds and 5 languages.",
+  "resources": {
+    "files": [
+      "resources/u2netp.bin"
+    ],
+    "sprites": [
+      "resources/*.png"
+    ],
+    "fonts": {
+      "overlay-font": {
+        "path": "resources/fonts/DejaVuSans.ttf",
+        "size": 40,
+        "charset": "32-126,160-383,1024-1119,8211-8230"
+      }
+    }
+  },
+  "dependencies": {
+    "geode.node-ids": ">=1.14.0"
+  },
+  "settings": {
+    "language": {
+      "type": "string",
+      "name": "Language / Idioma / Bahasa / Язык",
+      "description": "Menu language. Default: English.",
+      "default": "English",
+      "one-of": [
+        "English",
+        "Bahasa Indonesia",
+        "Español",
+        "Português",
+        "Русский"
+      ]
+    },
+    "max-image-size": {
+      "type": "int",
+      "name": "Max image size (px)",
+      "description": "Resize imported images larger than this side length to save memory. Default: 1600.",
+      "default": 1600,
+      "min": 256,
+      "max": 4096
+    },
+    "open-menu": {
+      "type": "keybind",
+      "name": "Open menu",
+      "description": "Open or close the Image Overlay menu.",
+      "default": "K",
+      "category": "universal"
+    },
+    "pick-image": {
+      "type": "keybind",
+      "name": "Pick image",
+      "description": "Open the file picker to select an image for the current layer.",
+      "default": "None",
+      "category": "universal"
+    },
+    "toggle-overlay": {
+      "type": "keybind",
+      "name": "Show/hide image",
+      "description": "Turn the current layer on or off.",
+      "default": "O",
+      "category": "universal"
+    },
+    "toggle-bg-remove": {
+      "type": "keybind",
+      "name": "Toggle remove background",
+      "description": "Turn automatic background removal on or off for the current layer.",
+      "default": "B",
+      "category": "universal"
+    },
+    "toggle-hide-level": {
+      "type": "keybind",
+      "name": "Toggle hide in level",
+      "description": "Hide the image while playing a level.",
+      "default": "Y",
+      "category": "universal"
+    },
+    "toggle-hide-editor": {
+      "type": "keybind",
+      "name": "Toggle hide in creator",
+      "description": "Hide the image in the level editor.",
+      "default": "U",
+      "category": "universal"
+    },
+    "toggle-ball": {
+      "type": "keybind",
+      "name": "Toggle floating ball",
+      "description": "Show or hide the floating menu ball.",
+      "default": "None",
+      "category": "universal"
+    },
+    "cycle-language": {
+      "type": "keybind",
+      "name": "Switch language",
+      "description": "Cycle between English, Bahasa Indonesia, Español, Português and Русский.",
+      "default": "None",
+      "category": "universal"
+    },
+    "edit-mode": {
+      "type": "keybind",
+      "name": "Edit mode",
+      "description": "Drag, pinch and scroll to move and resize the image.",
+      "default": "F8",
+      "category": "universal"
+    },
+    "brush-mode": {
+      "type": "keybind",
+      "name": "Brush mode",
+      "description": "Paint to erase or restore parts of the background.",
+      "default": "N",
+      "category": "universal"
+    },
+    "brush-toggle-mode": {
+      "type": "keybind",
+      "name": "Brush erase / restore",
+      "description": "Switch between Erase and Restore while Brush mode is active.",
+      "default": "None",
+      "category": "universal"
+    },
+    "brush-clear": {
+      "type": "keybind",
+      "name": "Brush clear",
+      "description": "Clear all brush strokes on the current layer while Brush mode is active.",
+      "default": "None",
+      "category": "universal"
+    },
+    "crop-mode": {
+      "type": "keybind",
+      "name": "Open crop menu",
+      "description": "Open or close the Crop popup.",
+      "default": "None",
+      "category": "universal"
+    },
+    "crop-reset": {
+      "type": "keybind",
+      "name": "Reset crop",
+      "description": "Reset crop on the current layer.",
+      "default": "None",
+      "category": "universal"
+    },
+    "layer-next": {
+      "type": "keybind",
+      "name": "Next layer",
+      "description": "Select the next layer.",
+      "default": "X",
+      "category": "universal"
+    },
+    "layer-prev": {
+      "type": "keybind",
+      "name": "Previous layer",
+      "description": "Select the previous layer.",
+      "default": "Z",
+      "category": "universal"
+    },
+    "layer-add": {
+      "type": "keybind",
+      "name": "Add layer",
+      "description": "Create a new layer.",
+      "default": "Insert",
+      "category": "universal"
+    },
+    "layer-delete": {
+      "type": "keybind",
+      "name": "Delete layer",
+      "description": "Delete the current layer.",
+      "default": "Delete",
+      "category": "universal"
+    },
+    "layer-up": {
+      "type": "keybind",
+      "name": "Layer up",
+      "description": "Move the current layer higher in display order.",
+      "default": "None",
+      "category": "universal"
+    },
+    "layer-down": {
+      "type": "keybind",
+      "name": "Layer down",
+      "description": "Move the current layer lower in display order.",
+      "default": "None",
+      "category": "universal"
+    },
+    "move-left": {
+      "type": "keybind",
+      "name": "Move left",
+      "description": "Works while the menu or Edit mode is open. Hold Shift for fine steps.",
+      "default": "Left",
+      "category": "universal"
+    },
+    "move-right": {
+      "type": "keybind",
+      "name": "Move right",
+      "description": "Works while the menu or Edit mode is open.",
+      "default": "Right",
+      "category": "universal"
+    },
+    "move-up": {
+      "type": "keybind",
+      "name": "Move up",
+      "description": "Works while the menu or Edit mode is open.",
+      "default": "Up",
+      "category": "universal"
+    },
+    "move-down": {
+      "type": "keybind",
+      "name": "Move down",
+      "description": "Works while the menu or Edit mode is open.",
+      "default": "Down",
+      "category": "universal"
+    },
+    "scale-up": {
+      "type": "keybind",
+      "name": "Size up",
+      "description": "Make the image (or brush in Brush mode) bigger. Default: ]",
+      "default": "]",
+      "category": "universal"
+    },
+    "scale-down": {
+      "type": "keybind",
+      "name": "Size down",
+      "description": "Make the image (or brush in Brush mode) smaller. Default: [",
+      "default": "[",
+      "category": "universal"
+    },
+    "rotate-left": {
+      "type": "keybind",
+      "name": "Rotate left",
+      "description": "Rotate the image counter-clockwise.",
+      "default": "Q",
+      "category": "universal"
+    },
+    "rotate-right": {
+      "type": "keybind",
+      "name": "Rotate right",
+      "description": "Rotate the image clockwise.",
+      "default": "E",
+      "category": "universal"
+    },
+    "opacity-up": {
+      "type": "keybind",
+      "name": "Opacity up",
+      "description": "Make the image less transparent.",
+      "default": "PageUp",
+      "category": "universal"
+    },
+    "opacity-down": {
+      "type": "keybind",
+      "name": "Opacity down",
+      "description": "Make the image more transparent.",
+      "default": "PageDown",
+      "category": "universal"
+    },
+    "flip-h": {
+      "type": "keybind",
+      "name": "Flip horizontal",
+      "description": "Mirror the image left/right.",
+      "default": "H",
+      "category": "universal"
+    },
+    "flip-v": {
+      "type": "keybind",
+      "name": "Flip vertical",
+      "description": "Mirror the image up/down.",
+      "default": "V",
+      "category": "universal"
+    },
+    "ratio-cycle": {
+      "type": "keybind",
+      "name": "Change ratio",
+      "description": "Cycle 16:9 / 9:16 modes.",
+      "default": "T",
+      "category": "universal"
+    },
+    "reset-transform": {
+      "type": "keybind",
+      "name": "Reset",
+      "description": "Reset position, size, rotation, opacity and flips.",
+      "default": "R",
+      "category": "universal"
+    },
+    "bg-transp-down": {
+      "type": "keybind",
+      "name": "Background transparency down",
+      "description": "Show more of the removed background.",
+      "default": "OEMComma",
+      "category": "universal"
+    },
+    "bg-transp-up": {
+      "type": "keybind",
+      "name": "Background transparency up",
+      "description": "Hide more of the background.",
+      "default": "OEMPeriod",
+      "category": "universal"
+    }
+  }
+}

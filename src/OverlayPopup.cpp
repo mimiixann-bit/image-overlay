@@ -186,8 +186,7 @@ bool OverlayPopup::init() {
     langTitle->setPosition({28.f, 148.f});
     fit(langTitle, 130.f);
     m_pages[3]->addChild(langTitle);
-
-    char const* langLabels[5] = {"English", "Indonesia", "Español", "Português", "Русский"};
+char const* langLabels[5] = {"English", "Indonesia", "Espa\xC3\xB1" "ol", "Portugu\xC3\xAA" "s", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9"};
     float lx[5] = {88.f, 200.f, 312.f, 140.f, 260.f};
     float lyPos[5] = {118.f, 118.f, 118.f, 82.f, 82.f};
     int curLang = lang::index();

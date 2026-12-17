@@ -16,10 +16,11 @@
       "resources/u2netp.bin"
     ],
     "sprites": [
-      "resources/*.png"
+      "resources/logo.png",
+      "resources/logo-face-alt.png"
     ],
     "fonts": {
-      "overlay-font": {
+      "overlay-font-v2": {
         "path": "resources/fonts/DejaVuSans.ttf",
         "size": 40,
         "charset": "32-126,160-383,1024-1119,8211-8230"
@@ -32,15 +33,15 @@
   "settings": {
     "language": {
       "type": "string",
-      "name": "Language / Idioma / Bahasa / Язык",
+      "name": "Language / Idioma / Bahasa / Ð¯Ð·Ñ‹Ðº",
       "description": "Menu language. Default: English.",
       "default": "English",
       "one-of": [
         "English",
         "Bahasa Indonesia",
-        "Español",
-        "Português",
-        "Русский"
+        "EspaÃ±ol",
+        "PortuguÃªs",
+        "Ð ÑƒÑÑÐºÐ¸Ð¹"
       ]
     },
     "max-image-size": {
@@ -103,7 +104,7 @@
     "cycle-language": {
       "type": "keybind",
       "name": "Switch language",
-      "description": "Cycle between English, Bahasa Indonesia, Español, Português and Русский.",
+      "description": "Cycle between English, Bahasa Indonesia, EspaÃ±ol, PortuguÃªs and Ð ÑƒÑÑÐºÐ¸Ð¹.",
       "default": "None",
       "category": "universal"
     },
