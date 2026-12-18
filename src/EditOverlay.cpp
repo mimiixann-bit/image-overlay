@@ -21,33 +21,33 @@ bool EditOverlay::init() {
     this->setTouchEnabled(true);
 
     auto win = CCDirector::get()->getWinSize();
-    m_hint = CCLabelBMFont::create("", lang::font("chatFont.fnt"));
+    m_hint = ui::HudText::create(11.f, win.width - 24.f, ui::Align::Left);
     m_hint->setAnchorPoint({0.f, 1.f});
-    m_hint->setScale(lang::fs("chatFont.fnt", 0.6f));
-    m_hint->setOpacity(230);
     m_hint->setPosition({8.f, win.height - 8.f});
     this->addChild(m_hint);
 
-    m_status = CCLabelBMFont::create("", lang::font("chatFont.fnt"));
+    m_status = ui::HudText::create(10.5f, win.width - 24.f);
     m_status->setAnchorPoint({0.5f, 0.f});
-    m_status->setScale(lang::fs("chatFont.fnt", 0.55f));
-    m_status->setOpacity(230);
-    m_status->setPosition({win.width / 2.f, 52.f});
+    m_status->setPosition({win.width / 2.f, 56.f});
     this->addChild(m_status);
+
+    float sp = std::min(120.f, (win.width - 24.f) / 3.f);
+    auto bar = ui::roundRect({sp * 3.f + 10.f, 44.f}, 22.f, {14, 16, 24, 225}, 1.f, ui::kLine());
+    bar->setPosition({win.width / 2.f - sp * 1.5f - 5.f, 4.f});
+    this->addChild(bar, -1);
 
     auto menu = CCMenu::create();
     menu->setPosition({0.f, 0.f});
     menu->setTouchPriority(-660);   // tombol lebih dulu dari gesture
     this->addChild(menu);
-    auto mk = [&](std::string const& text, SEL_MenuHandler cb, float x, char const* bg) {
-        auto spr = ButtonSprite::create(text.c_str(), lang::font("goldFont.fnt"), bg, lang::fs("goldFont.fnt", 0.55f));
-        auto btn = CCMenuItemSpriteExtra::create(spr, this, cb);
+    auto mk = [&](std::string const& text, SEL_MenuHandler cb, float x, ui::Style st) {
+        auto btn = ui::makeItem(ui::buttonNode(text, sp - 8.f, 28.f, st, 12.f), this, cb);
         btn->setPosition({win.width / 2.f + x, 26.f});
         menu->addChild(btn);
     };
-    mk(lang::tr("Menu"), menu_selector(EditOverlay::onMenu), -110.f, "GJ_button_02.png");
-    mk(lang::tr("Brush"), menu_selector(EditOverlay::onBrush), 0.f, "GJ_button_02.png");
-    mk(lang::tr("Done"), menu_selector(EditOverlay::onDone), 110.f, "GJ_button_01.png");
+    mk(lang::tr("Menu"), menu_selector(EditOverlay::onMenu), -sp, ui::Style::Secondary);
+    mk(lang::tr("Brush"), menu_selector(EditOverlay::onBrush), 0.f, ui::Style::Secondary);
+    mk(lang::tr("Done"), menu_selector(EditOverlay::onDone), sp, ui::Style::Primary);
 
     this->updateHint();
     return true;

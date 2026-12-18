@@ -1,6 +1,5 @@
 #pragma once
 #include <Geode/Geode.hpp>
-#include <Geode/ui/Notification.hpp>
 #include <functional>
 #include <string>
 
@@ -14,19 +13,10 @@ namespace lang {
         return fmt::format(fmt::runtime(tr(en)), std::forward<A>(a)...);
     }
 
-    // es/pt/ru memakai chatFont (mendukung aksen dan Sirilik); en/id memakai font GD biasa
-    // font bitmap sendiri (Latin + aksen + Sirilik); jatuh ke chatFont kalau file font tidak ada
-    char const* overlayFont();
-    // pengali skala supaya font baru tampil sebesar chatFont (diukur saat jalan, tidak bergantung ukuran file font)
-    float overlayK();
-    char const* font(char const* latinFont);
-    float fs(char const* latinFont, float base);
-
-    // popup/notifikasi yang ikut memakai font lengkap saat bahasa es/pt/ru
+    // popup peringatan / konfirmasi dengan tampilan GUI sendiri (font TTF, mendukung semua bahasa)
     void alert(std::string const& title, std::string const& body);
     void confirm(std::string const& title, std::string const& body, std::string const& cancel,
                  std::string const& ok, std::function<void()> onOk);
-    geode::Notification* notice(std::string const& text, geode::NotificationIcon icon, float time = 1.f);
 
     std::string currentName();
     void setIndex(int i);

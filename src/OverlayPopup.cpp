@@ -34,15 +34,6 @@ namespace {
             default: return fmt::format("{:.0f}%", v * 100.f);
         }
     }
-    CCLabelBMFont* mkLabel(std::string const& t, char const* latinFont, float base) {
-        auto l = CCLabelBMFont::create(t.c_str(), lang::font(latinFont));
-        l->setScale(lang::fs(latinFont, base));
-        return l;
-    }
-    void fit(CCLabelBMFont* l, float maxW) {
-        float w = l->getContentSize().width * l->getScale();
-        if (w > maxW && w > 0.f) l->setScale(l->getScale() * maxW / w);
-    }
 }
 
 OverlayPopup* OverlayPopup::create() {
@@ -88,125 +79,126 @@ OverlayPopup::~OverlayPopup() {
 }
 
 bool OverlayPopup::init() {
-    if (!Popup::init(400.f, 360.f)) return false;
-    this->setTitle("Image Overlay");
+    const float W = 400.f, H = 304.f;
+    if (!Popup::init(W, H)) return false;
+    // tampilan GD bawaan disembunyikan; seluruh GUI digambar oleh komponen ui::
+    m_bgSprite->setVisible(false);
+    m_closeBtn->setVisible(false);
+    m_closeBtn->setEnabled(false);
     auto mgr = ImageOverlay::get();
     mgr->load();
     auto size = m_mainLayer->getContentSize();
 
-    auto panel = NineSlice::create("square02_001.png");
-    panel->setAnchorPoint({0.5f, 0.5f});
-    panel->setContentSize({size.width - 30.f, 247.f});
-    panel->setPosition({size.width / 2.f, 15.f + 247.f / 2.f});
-    panel->setColor({0, 0, 0});
-    panel->setOpacity(110);
-    m_mainLayer->addChild(panel, -1);
+    m_mainLayer->addChild(ui::panel(size), -10);
+    auto card = ui::roundRect({W - 24.f, 182.f}, 12.f, {255, 255, 255, 9}, 1.f, ui::kLine());
+    card->setPosition({12.f, 8.f});
+    m_mainLayer->addChild(card, -9);
+
+    auto title = ui::Label::create("Image Overlay", 16.f, ui::kText(), 0.f, ui::Align::Left, true);
+    title->setAnchorPoint({0.f, 0.5f});
+    title->setPosition({20.f, H - 20.f});
+    m_mainLayer->addChild(title);
+    auto sub = ui::Label::create("by mimiixann", 10.f, ui::kSubtext());
+    sub->setAnchorPoint({0.f, 0.5f});
+    sub->setPosition({20.f, H - 35.f});
+    m_mainLayer->addChild(sub);
+    auto closeBtn = ui::makeItem(ui::closeIcon(24.f), this, menu_selector(OverlayPopup::onClose));
+    closeBtn->setPosition({W - 26.f, H - 26.f});
+    m_buttonMenu->addChild(closeBtn);
 
     // ---- tab ----
     char const* tabNames[kTabs] = {"Image", "Adjust", "Display", "Info"};
     for (int i = 0; i < kTabs; i++) {
-        float sc = lang::fs("goldFont.fnt", 0.6f);
         auto txt = lang::tr(tabNames[i]);
-        auto off = ButtonSprite::create(txt.c_str(), 84, 84, sc, true, lang::font("goldFont.fnt"), "GJ_button_04.png");
-        auto on = ButtonSprite::create(txt.c_str(), 84, 84, sc, true, lang::font("goldFont.fnt"), "GJ_button_01.png");
-        m_tabs[i] = CCMenuItemToggler::create(off, on, this, menu_selector(OverlayPopup::onTab));
+        m_tabs[i] = CCMenuItemToggler::create(ui::tabNode(txt, 88.f, 26.f, false), ui::tabNode(txt, 88.f, 26.f, true), this, menu_selector(OverlayPopup::onTab));
         m_tabs[i]->setTag(i);
-        m_tabs[i]->setPosition({size.width / 2.f + (i - 1.5f) * 92.f, size.height - 48.f});
+        m_tabs[i]->setPosition({size.width / 2.f + (i - 1.5f) * 94.f, H - 59.f});
         m_buttonMenu->addChild(m_tabs[i]);
         m_pages[i] = CCNode::create();
         m_mainLayer->addChild(m_pages[i]);
     }
 
     // ---- baris layer ----
-    float ly = size.height - 80.f;
-    auto arrL = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    arrL->setScale(0.55f);
-    auto bL = CCMenuItemSpriteExtra::create(arrL, this, menu_selector(OverlayPopup::onLayerPrev));
-    bL->setPosition({28.f, ly});
+    float ly = H - 93.f;
+    auto bL = ui::makeItem(ui::arrowIcon(true, 22.f), this, menu_selector(OverlayPopup::onLayerPrev));
+    bL->setPosition({30.f, ly});
     m_buttonMenu->addChild(bL);
-    auto arrR = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    arrR->setScale(0.55f);
-    arrR->setFlipX(true);
-    auto bR = CCMenuItemSpriteExtra::create(arrR, this, menu_selector(OverlayPopup::onLayerNext));
-    bR->setPosition({165.f, ly});
+    auto bR = ui::makeItem(ui::arrowIcon(false, 22.f), this, menu_selector(OverlayPopup::onLayerNext));
+    bR->setPosition({170.f, ly});
     m_buttonMenu->addChild(bR);
-    m_layerLabel = mkLabel("", "bigFont.fnt", 0.4f);
-    m_layerLabel->setPosition({96.f, ly});
+    m_layerLabel = ui::Label::create("", 12.5f, ui::kText(), 0.f, ui::Align::Center, true);
+    m_layerLabel->setPosition({100.f, ly});
     m_mainLayer->addChild(m_layerLabel);
     {
-        float sc = lang::fs("goldFont.fnt", 0.5f);
-        auto nb = CCMenuItemSpriteExtra::create(ButtonSprite::create(lang::tr("New").c_str(), lang::font("goldFont.fnt"), "GJ_button_01.png", sc), this, menu_selector(OverlayPopup::onLayerNew));
-        nb->setPosition({245.f, ly});
+        auto nb = ui::makeItem(ui::buttonNode(lang::tr("New"), 70.f, 26.f, ui::Style::Primary), this, menu_selector(OverlayPopup::onLayerNew));
+        nb->setPosition({262.f, ly});
         m_buttonMenu->addChild(nb);
-        auto db = CCMenuItemSpriteExtra::create(ButtonSprite::create(lang::tr("Delete").c_str(), lang::font("goldFont.fnt"), "GJ_button_06.png", sc), this, menu_selector(OverlayPopup::onLayerDelete));
-        db->setPosition({335.f, ly});
+        auto db = ui::makeItem(ui::buttonNode(lang::tr("Delete"), 70.f, 26.f, ui::Style::Danger), this, menu_selector(OverlayPopup::onLayerDelete));
+        db->setPosition({342.f, ly});
         m_buttonMenu->addChild(db);
     }
 
     // ===== Tab 0: Image =====
-    m_fileLabel = mkLabel("", "chatFont.fnt", 0.65f);
-    m_fileLabel->setPosition({size.width / 2.f, 236.f});
+    m_fileLabel = ui::Label::create("", 11.f, ui::kSubtext());
+    m_fileLabel->fitWidth(352.f);
+    m_fileLabel->setPosition({size.width / 2.f, 174.f});
     m_pages[0]->addChild(m_fileLabel);
-    this->addButton(0, lang::tr("Pick Image"), "GJ_button_01.png", menu_selector(OverlayPopup::onPick), size.width / 2.f, 202.f);
-    m_enableToggle = this->addToggle(0, lang::tr("Enable"), menu_selector(OverlayPopup::onEnable), 55.f, 164.f);
-    m_bgToggle = this->addToggle(0, lang::tr("Remove BG"), menu_selector(OverlayPopup::onBg), 215.f, 164.f);
-    this->addSliderRow(0, 5, "BG transp.", 124.f);
-    this->addButton(0, lang::tr("Ratio"), "GJ_button_02.png", menu_selector(OverlayPopup::onRatio), 80.f, 84.f);
-    this->addButton(0, lang::tr("Crop"), "GJ_button_02.png", menu_selector(OverlayPopup::onCrop), 200.f, 84.f);
-    this->addButton(0, lang::tr("Brush"), "GJ_button_02.png", menu_selector(OverlayPopup::onBrush), 320.f, 84.f);
-    m_statusLabel = mkLabel("", "chatFont.fnt", 0.6f);
-    m_statusLabel->setPosition({size.width / 2.f, 44.f});
+    this->addButton(0, lang::tr("Pick Image"), ui::Style::Primary, menu_selector(OverlayPopup::onPick), size.width / 2.f, 146.f, 170.f, 30.f);
+    m_enableToggle = this->addToggle(0, lang::tr("Enable"), menu_selector(OverlayPopup::onEnable), 24.f, 112.f);
+    m_bgToggle = this->addToggle(0, lang::tr("Remove BG"), menu_selector(OverlayPopup::onBg), 208.f, 112.f);
+    this->addSliderRow(0, 5, "BG transp.", 82.f);
+    this->addButton(0, lang::tr("Ratio"), ui::Style::Secondary, menu_selector(OverlayPopup::onRatio), 76.f, 50.f);
+    this->addButton(0, lang::tr("Crop"), ui::Style::Secondary, menu_selector(OverlayPopup::onCrop), 200.f, 50.f);
+    this->addButton(0, lang::tr("Brush"), ui::Style::Secondary, menu_selector(OverlayPopup::onBrush), 324.f, 50.f);
+    m_statusLabel = ui::Label::create("", 10.5f, ui::kSubtext());
+    m_statusLabel->fitWidth(352.f);
+    m_statusLabel->setPosition({size.width / 2.f, 22.f});
     m_pages[0]->addChild(m_statusLabel);
 
     // ===== Tab 1: Adjust =====
     char const* names[5] = {"Size", "Tilt", "Pos X", "Pos Y", "Opacity"};
-    for (int i = 0; i < 5; i++) this->addSliderRow(1, i, names[i], 230.f - i * 30.f);
-    m_flipXToggle = this->addToggle(1, lang::tr("Flip H"), menu_selector(OverlayPopup::onFlipX), 55.f, 76.f);
-    m_flipYToggle = this->addToggle(1, lang::tr("Flip V"), menu_selector(OverlayPopup::onFlipY), 215.f, 76.f);
-    this->addButton(1, lang::tr("Edit Mode"), "GJ_button_02.png", menu_selector(OverlayPopup::onEditMode), 120.f, 40.f);
-    this->addButton(1, lang::tr("Reset"), "GJ_button_06.png", menu_selector(OverlayPopup::onReset), 290.f, 40.f);
+    for (int i = 0; i < 5; i++) this->addSliderRow(1, i, names[i], 172.f - i * 24.f);
+    m_flipXToggle = this->addToggle(1, lang::tr("Flip H"), menu_selector(OverlayPopup::onFlipX), 24.f, 52.f);
+    m_flipYToggle = this->addToggle(1, lang::tr("Flip V"), menu_selector(OverlayPopup::onFlipY), 208.f, 52.f);
+    this->addButton(1, lang::tr("Edit Mode"), ui::Style::Secondary, menu_selector(OverlayPopup::onEditMode), 124.f, 24.f, 140.f, 24.f);
+    this->addButton(1, lang::tr("Reset"), ui::Style::Danger, menu_selector(OverlayPopup::onReset), 276.f, 24.f, 140.f, 24.f);
 
     // ===== Tab 2: Display =====
-    m_hideLevelToggle = this->addToggle(2, lang::tr("Hide in level"), menu_selector(OverlayPopup::onHideLevel), 45.f, 226.f, 280.f);
-    m_hideEditorToggle = this->addToggle(2, lang::tr("Hide in creator"), menu_selector(OverlayPopup::onHideEditor), 45.f, 190.f, 280.f);
-    m_ballToggle = this->addToggle(2, lang::tr("Floating ball"), menu_selector(OverlayPopup::onBall), 45.f, 154.f, 280.f);
-    this->addButton(2, lang::tr("Layer up"), "GJ_button_02.png", menu_selector(OverlayPopup::onLayerUp), 115.f, 96.f);
-    this->addButton(2, lang::tr("Layer down"), "GJ_button_02.png", menu_selector(OverlayPopup::onLayerDown), 285.f, 96.f);
+    m_hideLevelToggle = this->addToggle(2, lang::tr("Hide in level"), menu_selector(OverlayPopup::onHideLevel), 24.f, 164.f, 290.f);
+    m_hideEditorToggle = this->addToggle(2, lang::tr("Hide in creator"), menu_selector(OverlayPopup::onHideEditor), 24.f, 130.f, 290.f);
+    m_ballToggle = this->addToggle(2, lang::tr("Floating ball"), menu_selector(OverlayPopup::onBall), 24.f, 96.f, 290.f);
+    this->addButton(2, lang::tr("Layer up"), ui::Style::Secondary, menu_selector(OverlayPopup::onLayerUp), 118.f, 48.f, 160.f, 28.f);
+    this->addButton(2, lang::tr("Layer down"), ui::Style::Secondary, menu_selector(OverlayPopup::onLayerDown), 282.f, 48.f, 160.f, 28.f);
 
     // ===== Tab 3: Info =====
-    auto info = mkLabel(lang::tr("All shortcuts can be changed in the mod settings.\nOpen menu: K key (PC) or the floating ball (phone).\nEdit Mode: F8, then drag with finger or mouse,\npinch or mouse wheel to resize.\nBrackets [ ] change the size by default."), "chatFont.fnt", 0.54f);
+    auto info = ui::Label::create(lang::tr("All shortcuts can be changed in the mod settings.\nOpen menu: K key (PC) or the floating ball (phone).\nEdit Mode: F8, then drag with finger or mouse,\npinch or mouse wheel to resize.\nBrackets [ ] change the size by default."),
+        11.f, ui::kText(), size.width - 48.f);
     info->setAnchorPoint({0.f, 1.f});
-    info->setAlignment(kCCTextAlignmentLeft);
-    info->setPosition({28.f, 250.f});
-    fit(info, size.width - 56.f);
+    info->setPosition({24.f, 184.f});
+    {
+        float ih = info->getContentSize().height;
+        if (ih > 84.f) info->setScale(84.f / ih);
+    }
     m_pages[3]->addChild(info);
 
-    auto langTitle = mkLabel(lang::tr("Language:"), "bigFont.fnt", 0.38f);
+    auto langTitle = ui::Label::create(lang::tr("Language:"), 12.f, ui::kSubtext(), 0.f, ui::Align::Left, true);
     langTitle->setAnchorPoint({0.f, 0.5f});
-    langTitle->setPosition({28.f, 148.f});
-    fit(langTitle, 130.f);
+    langTitle->setPosition({24.f, 90.f});
+    langTitle->fitWidth(200.f);
     m_pages[3]->addChild(langTitle);
 
     char const* langLabels[5] = {"English", "Indonesia", "Español", "Português", "Русский"};
-    float lx[5] = {88.f, 200.f, 312.f, 140.f, 260.f};
-    float lyPos[5] = {118.f, 118.f, 118.f, 82.f, 82.f};
+    float lx[5] = {76.f, 200.f, 324.f, 138.f, 262.f};
+    float lyPos[5] = {62.f, 62.f, 62.f, 26.f, 26.f};
     int curLang = lang::index();
     for (int i = 0; i < 5; i++) {
-        char const* fnt = (i >= 2) ? lang::overlayFont() : "goldFont.fnt";
-        float sc = (i >= 2) ? 0.55f * 2.2f * lang::overlayK() : 0.55f;
-        char const* bg = (i == curLang) ? "GJ_button_01.png" : "GJ_button_04.png";
-        auto spr = ButtonSprite::create(langLabels[i], 92, 92, sc, true, fnt, bg);
-        auto btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(OverlayPopup::onLanguage));
+        auto spr = ui::buttonNode(langLabels[i], 112.f, 28.f, i == curLang ? ui::Style::Primary : ui::Style::Secondary, 12.5f);
+        auto btn = ui::makeItem(spr, this, menu_selector(OverlayPopup::onLanguage));
         btn->setTag(i);
         btn->setPosition({lx[i], lyPos[i]});
         m_buttonMenu->addChild(btn);
         m_pageItems[3].push_back(btn);
     }
-
-    auto credit = mkLabel("by mimiixann", "chatFont.fnt", 0.55f);
-    credit->setOpacity(160);
-    credit->setPosition({size.width - 70.f, 30.f});
-    m_pages[3]->addChild(credit);
 
     mgr->addKeyUser(1);
     mgr->onChange = [this]() { this->syncUI(); };
@@ -219,41 +211,41 @@ bool OverlayPopup::init() {
 
 void OverlayPopup::addSliderRow(int page, int idx, char const* name, float y) {
     auto size = m_mainLayer->getContentSize();
-    auto label = mkLabel(lang::tr(name), "bigFont.fnt", 0.38f);
+    auto label = ui::Label::create(lang::tr(name), 12.f, ui::kText());
     label->setAnchorPoint({0.f, 0.5f});
-    label->setPosition({28.f, y});
-    fit(label, 110.f);
+    label->setPosition({24.f, y});
+    label->fitWidth(88.f);
     m_pages[page]->addChild(label);
 
-    auto slider = Slider::create(this, menu_selector(OverlayPopup::onSlider), 0.7f);
-    slider->m_touchLogic->m_thumb->setTag(idx);
-    slider->setPosition({size.width / 2.f + 45.f, y});
+    auto slider = ui::Slider::create(190.f, m_buttonMenu->getTouchPriority());
+    slider->setPosition({216.f, y});
+    slider->onChange = [this, idx](float t) { this->applySlider(idx, t); };
     m_pages[page]->addChild(slider);
     m_sliders[idx] = slider;
 
-    auto val = mkLabel("", "chatFont.fnt", 0.62f);
+    auto val = ui::Label::create("", 11.5f, ui::kText(), 0.f, ui::Align::Right, true);
     val->setAnchorPoint({1.f, 0.5f});
-    val->setPosition({size.width - 28.f, y});
+    val->setPosition({size.width - 24.f, y});
+    val->fitWidth(56.f);
     m_pages[page]->addChild(val);
     m_valueLabels[idx] = val;
 }
 
 CCMenuItemToggler* OverlayPopup::addToggle(int page, std::string const& text, SEL_MenuHandler cb, float x, float y, float maxW) {
-    auto t = CCMenuItemToggler::createWithStandardSprites(this, cb, 0.7f);
-    t->setPosition({x, y});
+    auto t = CCMenuItemToggler::create(ui::switchNode(false), ui::switchNode(true), this, cb);
+    t->setPosition({x + 26.f, y});   // x = tepi kiri switch
     m_buttonMenu->addChild(t);
     m_pageItems[page].push_back(t);
-    auto l = mkLabel(text, "bigFont.fnt", 0.38f);
+    auto l = ui::Label::create(text, 12.f, ui::kText());
     l->setAnchorPoint({0.f, 0.5f});
-    l->setPosition({x + 22.f, y});
-    fit(l, maxW);
+    l->setPosition({x + 60.f, y});
+    l->fitWidth(maxW);
     m_pages[page]->addChild(l);
     return t;
 }
 
-CCMenuItem* OverlayPopup::addButton(int page, std::string const& text, char const* bg, SEL_MenuHandler cb, float x, float y) {
-    auto spr = ButtonSprite::create(text.c_str(), lang::font("goldFont.fnt"), bg, lang::fs("goldFont.fnt", 0.7f));
-    auto btn = CCMenuItemSpriteExtra::create(spr, this, cb);
+CCMenuItem* OverlayPopup::addButton(int page, std::string const& text, ui::Style style, SEL_MenuHandler cb, float x, float y, float w, float h) {
+    auto btn = ui::makeItem(ui::buttonNode(text, w, h, style, 12.f), this, cb);
     btn->setPosition({x, y});
     m_buttonMenu->addChild(btn);
     m_pageItems[page].push_back(btn);
@@ -299,13 +291,11 @@ void OverlayPopup::syncUI() {
         lang::tr(mgr->ratioName()), lang::tr(mgr->hasCrop() ? "on" : "none")).c_str());
 }
 
-void OverlayPopup::onSlider(CCObject* sender) {
-    auto thumb = static_cast<SliderThumb*>(sender);
-    int i = thumb->getTag();
+void OverlayPopup::applySlider(int i, float t) {
     if (i < 0 || i > 5) return;
     auto mgr = ImageOverlay::get();
     auto& s = mgr->state();
-    float v = fromSlider(i, thumb->getValue());
+    float v = fromSlider(i, t);
     switch (i) {
         case 0: s.scale = v; break;
         case 1: s.rotation = v; break;

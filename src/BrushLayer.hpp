@@ -1,5 +1,6 @@
 #pragma once
 #include <Geode/Geode.hpp>
+#include "Ui.hpp"
 using namespace geode::prelude;
 
 // Kuas: gosok di atas gambar untuk menghapus atau memulihkan bagian background.
@@ -10,7 +11,7 @@ public:
     void toggleMode();
 protected:
     CCDrawNode* m_cursor = nullptr;
-    CCLabelBMFont* m_sizeLabel = nullptr;
+    ui::HudText* m_sizeLabel = nullptr;
     CCMenuItemToggler* m_modeBtn[2] = {};
     float m_radius = 26.f;
     float m_previewTimer = 0.f;

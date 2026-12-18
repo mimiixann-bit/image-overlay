@@ -13,18 +13,13 @@
   "description": "Show images on top of Geometry Dash. Layers, background removal, brush, crop, ratio swap, gestures, keybinds and 5 languages.",
   "resources": {
     "files": [
-      "resources/u2netp.bin"
+      "resources/u2netp.bin",
+      "resources/fonts/Carlito-Regular.ttf",
+      "resources/fonts/LiberationSansNarrow-Regular.ttf"
     ],
     "sprites": [
       "resources/*.png"
-    ],
-    "fonts": {
-      "overlay-font": {
-        "path": "resources/fonts/DejaVuSans.ttf",
-        "size": 40,
-        "charset": "32-126,160-383,1024-1119,8211-8230"
-      }
-    }
+    ]
   },
   "dependencies": {
     "geode.node-ids": ">=1.14.0"
@@ -41,6 +36,16 @@
         "Español",
         "Português",
         "Русский"
+      ]
+    },
+    "ui-font": {
+      "type": "string",
+      "name": "Menu font",
+      "description": "Font used by the Image Overlay menu. Carlito looks like Corbel, Narrow looks like Arial Narrow. To use your own font, put a file named font.ttf in this mod's save folder.",
+      "default": "Carlito (Corbel-style)",
+      "one-of": [
+        "Carlito (Corbel-style)",
+        "Narrow (Arial Narrow-style)"
       ]
     },
     "max-image-size": {

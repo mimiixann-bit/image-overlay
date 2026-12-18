@@ -8,11 +8,6 @@ static CropPopup* s_cropCurrent = nullptr;
 namespace {
     char const* kNames[4] = {"Left", "Right", "Top", "Bottom"};
 
-    CCLabelBMFont* mkLabel(std::string const& t, char const* latinFont, float base) {
-        auto l = CCLabelBMFont::create(t.c_str(), lang::font(latinFont));
-        l->setScale(lang::fs(latinFont, base));
-        return l;
-    }
 }
 
 CropPopup* CropPopup::create() {
@@ -56,54 +51,73 @@ void CropPopup::onClose(CCObject* sender) {
 }
 
 bool CropPopup::init() {
-    if (!Popup::init(340.f, 270.f)) return false;
-    this->setTitle(lang::tr("Crop Image"));
+    const float W = 360.f, H = 268.f;
+    if (!Popup::init(W, H)) return false;
+    m_bgSprite->setVisible(false);
+    m_closeBtn->setVisible(false);
+    m_closeBtn->setEnabled(false);
     auto size = m_mainLayer->getContentSize();
     auto mgr = ImageOverlay::get();
 
-    auto info = mkLabel(lang::tr("Yellow line = area that is kept"), "chatFont.fnt", 0.6f);
-    info->setPosition({size.width / 2.f, size.height - 45.f});
+    m_mainLayer->addChild(ui::panel(size), -10);
+    auto title = ui::Label::create(lang::tr("Crop Image"), 16.f, ui::kText(), 0.f, ui::Align::Left, true);
+    title->setAnchorPoint({0.f, 0.5f});
+    title->setPosition({20.f, H - 22.f});
+    title->fitWidth(250.f);
+    m_mainLayer->addChild(title);
+    auto closeBtn = ui::makeItem(ui::closeIcon(24.f), this, menu_selector(CropPopup::onClose));
+    closeBtn->setPosition({W - 26.f, H - 26.f});
+    m_buttonMenu->addChild(closeBtn);
+
+    auto info = ui::Label::create(lang::tr("Yellow line = area that is kept"), 11.f, ui::kSubtext());
+    info->fitWidth(W - 40.f);
+    info->setAnchorPoint({0.f, 0.5f});
+    info->setPosition({20.f, H - 46.f});
     m_mainLayer->addChild(info);
 
+    auto card = ui::roundRect({W - 24.f, 118.f}, 12.f, {255, 255, 255, 9}, 1.f, ui::kLine());
+    card->setPosition({12.f, H - 62.f - 118.f});
+    m_mainLayer->addChild(card, -9);
+
     for (int i = 0; i < 4; i++) {
-        float y = size.height - 80.f - i * 30.f;
-        auto label = mkLabel(lang::tr(kNames[i]), "bigFont.fnt", 0.4f);
+        float y = H - 82.f - i * 28.f;
+        auto label = ui::Label::create(lang::tr(kNames[i]), 12.f, ui::kText());
         label->setAnchorPoint({0.f, 0.5f});
-        label->setPosition({16.f, y});
+        label->setPosition({24.f, y});
+        label->fitWidth(72.f);
         m_mainLayer->addChild(label);
 
-        auto slider = Slider::create(this, menu_selector(CropPopup::onSlider), 0.65f);
-        slider->m_touchLogic->m_thumb->setTag(i);
-        slider->setPosition({size.width / 2.f + 28.f, y});
+        auto slider = ui::Slider::create(170.f, m_buttonMenu->getTouchPriority());
+        slider->setPosition({size.width / 2.f + 10.f, y});
+        slider->onChange = [this, i](float t) { this->applySlider(i, t); };
         m_mainLayer->addChild(slider);
         m_sliders.push_back(slider);
 
-        auto val = mkLabel("", "chatFont.fnt", 0.6f);
+        auto val = ui::Label::create("", 11.5f, ui::kText(), 0.f, ui::Align::Right, true);
         val->setAnchorPoint({1.f, 0.5f});
-        val->setPosition({size.width - 14.f, y});
+        val->setPosition({size.width - 24.f, y});
         m_mainLayer->addChild(val);
         m_valueLabels.push_back(val);
     }
 
-    m_selLabel = mkLabel("", "chatFont.fnt", 0.55f);
-    m_selLabel->setPosition({size.width / 2.f, 98.f});
+    m_selLabel = ui::Label::create("", 11.f, ui::kSubtext());
+    m_selLabel->fitWidth(W - 40.f);
+    m_selLabel->setPosition({size.width / 2.f, 78.f});
     m_mainLayer->addChild(m_selLabel);
 
-    auto mk = [&](std::string const& text, SEL_MenuHandler cb, float x, char const* bg) {
-        auto spr = ButtonSprite::create(text.c_str(), lang::font("goldFont.fnt"), bg, lang::fs("goldFont.fnt", 0.6f));
-        auto btn = CCMenuItemSpriteExtra::create(spr, this, cb);
-        btn->setPosition({x, 55.f});
+    auto mk = [&](std::string const& text, SEL_MenuHandler cb, float x, ui::Style st) {
+        auto btn = ui::makeItem(ui::buttonNode(text, 100.f, 30.f, st, 12.f), this, cb);
+        btn->setPosition({x, 46.f});
         m_buttonMenu->addChild(btn);
     };
-    mk(lang::tr("Apply"), menu_selector(CropPopup::onApply), 70.f, "GJ_button_01.png");
-    mk(lang::tr("Reset Crop"), menu_selector(CropPopup::onResetCrop), 175.f, "GJ_button_06.png");
-    mk(lang::tr("Cancel"), menu_selector(CropPopup::onCancel), 280.f, "GJ_button_04.png");
+    mk(lang::tr("Apply"), menu_selector(CropPopup::onApply), 62.f, ui::Style::Primary);
+    mk(lang::tr("Reset Crop"), menu_selector(CropPopup::onResetCrop), 180.f, ui::Style::Secondary);
+    mk(lang::tr("Cancel"), menu_selector(CropPopup::onCancel), 298.f, ui::Style::Ghost);
 
-    auto tip = mkLabel(lang::tr("Move keys adjust, rotate keys switch side (Shift = fine)"), "chatFont.fnt", 0.5f);
-    tip->setOpacity(160);
-    tip->setPosition({size.width / 2.f, 20.f});
-    float w = tip->getContentSize().width * tip->getScale();
-    if (w > size.width - 20.f) tip->setScale(tip->getScale() * (size.width - 20.f) / w);
+    auto tip = ui::Label::create(lang::tr("Move keys adjust, rotate keys switch side (Shift = fine)"), 10.f, ui::kSubtext());
+    tip->setOpacity(190);
+    tip->fitWidth(W - 28.f);
+    tip->setPosition({size.width / 2.f, 16.f});
     m_mainLayer->addChild(tip);
 
     mgr->addKeyUser(1);
@@ -124,13 +138,11 @@ void CropPopup::syncUI() {
     m_selLabel->setString(lang::trf("Selected side: {}", lang::tr(kNames[mgr->cropSel])).c_str());
 }
 
-void CropPopup::onSlider(CCObject* sender) {
-    auto thumb = static_cast<SliderThumb*>(sender);
-    int i = thumb->getTag();
+void CropPopup::applySlider(int i, float t) {
     if (i < 0 || i > 3) return;
     auto mgr = ImageOverlay::get();
     float* pc = mgr->pendingCrop();
-    pc[i] = std::clamp(thumb->getValue() * 0.9f, 0.f, 0.9f);
+    pc[i] = std::clamp(t * 0.9f, 0.f, 0.9f);
     int other = i ^ 1;
     if (pc[i] + pc[other] > 0.95f) pc[i] = 0.95f - pc[other];
     mgr->cropSel = i;

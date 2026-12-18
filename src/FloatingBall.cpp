@@ -1,8 +1,8 @@
 #include "FloatingBall.hpp"
+#include "Ui.hpp"
 #include "ImageOverlay.hpp"
 #include "OverlayPopup.hpp"
 #include <Geode/ui/OverlayManager.hpp>
-#include <Geode/ui/BasedButtonSprite.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -57,10 +57,7 @@ bool FloatingBall::init() {
     this->setTouchEnabled(true);
 
     auto win = CCDirector::get()->getWinSize();
-    auto top = CCSprite::create("logo.png"_spr);
-    if (!top) top = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
-    auto icon = CircleButtonSprite::create(top, CircleBaseColor::Pink, CircleBaseSize::Medium);
-    m_icon = icon;
+    m_icon = ui::ballIcon(kRadius);
     float nx = Mod::get()->getSavedValue<float>("ballx", 0.93f);
     float ny = Mod::get()->getSavedValue<float>("bally", 0.55f);
     m_icon->setPosition({win.width * nx, win.height * ny});

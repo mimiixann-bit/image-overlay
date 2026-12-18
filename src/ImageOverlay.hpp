@@ -1,5 +1,6 @@
 #pragma once
 #include <Geode/Geode.hpp>
+#include "Ui.hpp"
 #include <Geode/ui/Notification.hpp>
 #include <functional>
 #include <memory>
@@ -145,7 +146,7 @@ private:
     int m_keyUsers = 0;
     int m_jobs = 0;
     float m_pc[4] = {0, 0, 0, 0};
-    Ref<Notification> m_note;
+    Ref<ui::Toast> m_note;
     Ref<CCNode> m_edit;        // EditOverlay
     Ref<CCNode> m_brushLayer;  // BrushLayer
 

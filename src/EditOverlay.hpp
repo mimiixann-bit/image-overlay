@@ -1,5 +1,6 @@
 #pragma once
 #include <Geode/Geode.hpp>
+#include "Ui.hpp"
 #include <map>
 using namespace geode::prelude;
 
@@ -9,8 +10,8 @@ public:
     static EditOverlay* create();
     void updateHint();
 protected:
-    CCLabelBMFont* m_hint = nullptr;
-    CCLabelBMFont* m_status = nullptr;
+    ui::HudText* m_hint = nullptr;
+    ui::HudText* m_status = nullptr;
     std::map<int, CCPoint> m_pos;
     float m_lastDist = 0.f, m_lastAng = 0.f;
 

@@ -1,4 +1,5 @@
 #include "Lang.hpp"
+#include "Ui.hpp"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -28,81 +29,50 @@ void cycle() {
     setIndex((index() + 1) % 5);
 }
 
-char const* overlayFont() {
-    static std::string name = Mod::get()->getID() + "/overlay-font.fnt";
-    static int state = 0;   // 0 belum dicek, 1 ada, 2 tidak ada
-    if (state == 0) {
-        std::string full = CCFileUtils::sharedFileUtils()->fullPathForFilename(name.c_str(), true).c_str();
-        state = (full.empty() || full == name) ? 2 : 1;
-    }
-    return state == 1 ? name.c_str() : "chatFont.fnt";
-}
-
-float overlayK() {
-    static float k = 0.f;
-    if (k > 0.f) return k;
-    k = 1.f;
-    if (std::strcmp(overlayFont(), "chatFont.fnt") == 0) return k;
-    static char const* ref = "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789";
-    auto a = CCLabelBMFont::create(ref, "chatFont.fnt");
-    auto b = CCLabelBMFont::create(ref, overlayFont());
-    if (a && b) {
-        float wa = a->getContentSize().width, wb = b->getContentSize().width;
-        if (wa > 1e-3f && wb > 1e-3f) k = std::clamp(wa / wb, 0.3f, 30.f);
-    }
-    return k;
-}
-
-char const* font(char const* latinFont) {
-    if (index() >= 2) return overlayFont();
-    return latinFont;
-}
-
-float fs(char const* latinFont, float base) {
-    if (index() >= 2) {
-        float f = base * overlayK();
-        if (std::strcmp(latinFont, "chatFont.fnt") != 0) f *= 2.2f;
-        return f;
-    }
-    return base;
-}
-
 namespace {
-    class TextPopup : public Popup {
+    class DialogPopup : public Popup {
     protected:
         std::function<void()> m_onOk;
 
         bool init(std::string const& title, std::string const& body, std::string const& cancel,
                   std::string const& ok, std::function<void()> onOk) {
-            if (!Popup::init(320.f, 200.f)) return false;
-            m_onOk = std::move(onOk);
-            this->setTitle(title.c_str(), overlayFont(), 1.5f * overlayK(), 18.f);
-
-            auto size = m_mainLayer->getContentSize();
+            const float W = 340.f;
             std::string clean = body;
             for (char const* tag : {"<cy>", "</c>"}) {
                 size_t pos;
                 while ((pos = clean.find(tag)) != std::string::npos) clean.erase(pos, std::strlen(tag));
             }
-            float sc = 1.3f * overlayK();
-            auto label = CCLabelBMFont::create(clean.c_str(), overlayFont());
-            label->setScale(sc);
-            label->setWidth(270.f / sc);
-            label->setAlignment(kCCTextAlignmentCenter);
-            label->setPosition({size.width / 2.f, size.height / 2.f + 8.f});
-            m_mainLayer->addChild(label);
+            auto text = ui::Label::create(clean, 12.5f, ui::kSubtext(), W - 44.f, ui::Align::Left, false);
+            auto textSize = text->getContentSize();
+            const float H = std::max(150.f, 92.f + textSize.height + 28.f);
+            if (!Popup::init(W, H)) return false;
+            m_onOk = std::move(onOk);
+            m_bgSprite->setVisible(false);
+            m_closeBtn->setVisible(false);
+            m_closeBtn->setEnabled(false);
+            auto size = m_mainLayer->getContentSize();
 
-            auto mk = [&](std::string const& text, char const* bg, SEL_MenuHandler cb, float x) {
-                auto spr = ButtonSprite::create(text.c_str(), overlayFont(), bg, 1.2f * overlayK());
-                auto btn = CCMenuItemSpriteExtra::create(spr, this, cb);
-                btn->setPosition({x, 28.f});
+            m_mainLayer->addChild(ui::panel(size), -10);
+
+            auto t = ui::Label::create(title, 15.f, ui::kText(), size.width - 44.f, ui::Align::Left, true);
+            t->setAnchorPoint({0.f, 1.f});
+            t->setPosition({22.f, size.height - 18.f});
+            m_mainLayer->addChild(t);
+
+            text->setAnchorPoint({0.f, 1.f});
+            text->setPosition({22.f, size.height - 48.f});
+            m_mainLayer->addChild(text);
+
+            auto mk = [&](std::string const& label, ui::Style st, SEL_MenuHandler cb, float x) {
+                auto btn = ui::makeItem(ui::buttonNode(label, 118.f, 32.f, st, 12.5f), this, cb);
+                btn->setPosition({x, 30.f});
                 m_buttonMenu->addChild(btn);
             };
             if (cancel.empty()) {
-                mk(ok, "GJ_button_01.png", menu_selector(TextPopup::onOkBtn), size.width / 2.f);
+                mk(ok, ui::Style::Primary, menu_selector(DialogPopup::onOkBtn), size.width / 2.f);
             } else {
-                mk(cancel, "GJ_button_04.png", menu_selector(TextPopup::onCancelBtn), size.width / 2.f - 70.f);
-                mk(ok, "GJ_button_01.png", menu_selector(TextPopup::onOkBtn), size.width / 2.f + 70.f);
+                mk(cancel, ui::Style::Secondary, menu_selector(DialogPopup::onCancelBtn), size.width / 2.f - 66.f);
+                mk(ok, ui::Style::Primary, menu_selector(DialogPopup::onOkBtn), size.width / 2.f + 66.f);
             }
             return true;
         }
@@ -115,9 +85,9 @@ namespace {
         void onCancelBtn(CCObject*) { this->onClose(nullptr); }
 
     public:
-        static TextPopup* create(std::string const& title, std::string const& body, std::string const& cancel,
-                                 std::string const& ok, std::function<void()> onOk) {
-            auto ret = new TextPopup();
+        static DialogPopup* create(std::string const& title, std::string const& body, std::string const& cancel,
+                                   std::string const& ok, std::function<void()> onOk) {
+            auto ret = new DialogPopup();
             if (ret->init(title, body, cancel, ok, std::move(onOk))) {
                 ret->autorelease();
                 return ret;
@@ -126,48 +96,15 @@ namespace {
             return nullptr;
         }
     };
-
-    CCLabelBMFont* findLabel(CCNode* n) {
-        if (!n) return nullptr;
-        if (auto l = typeinfo_cast<CCLabelBMFont*>(n)) return l;
-        if (auto ch = n->getChildren()) {
-            for (auto c : CCArrayExt<CCNode*>(ch)) {
-                if (auto r = findLabel(c)) return r;
-            }
-        }
-        return nullptr;
-    }
 }
 
 void alert(std::string const& title, std::string const& body) {
-    if (index() < 2) {
-        FLAlertLayer::create(title.c_str(), body.c_str(), "OK")->show();
-        return;
-    }
-    if (auto p = TextPopup::create(title, body, "", "OK", nullptr)) p->show();
+    if (auto p = DialogPopup::create(title, body, "", "OK", nullptr)) p->show();
 }
 
 void confirm(std::string const& title, std::string const& body, std::string const& cancel,
              std::string const& ok, std::function<void()> onOk) {
-    if (index() < 2) {
-        createQuickPopup(title.c_str(), body, cancel.c_str(), ok.c_str(),
-            [onOk](FLAlertLayer*, bool yes) { if (yes && onOk) onOk(); });
-        return;
-    }
-    if (auto p = TextPopup::create(title, body, cancel, ok, std::move(onOk))) p->show();
-}
-
-Notification* notice(std::string const& text, NotificationIcon icon, float time) {
-    auto n = Notification::create(text, icon, time);
-    if (n && index() >= 2) {
-        // label notifikasi bawaan memakai bigFont (tanpa Sirilik/aksen): ganti font-nya
-        if (auto l = findLabel(n)) {
-            l->setFntFile(overlayFont());
-            l->setScale(l->getScale() * 2.2f * overlayK());
-            n->setString(text);
-        }
-    }
-    return n;
+    if (auto p = DialogPopup::create(title, body, cancel, ok, std::move(onOk))) p->show();
 }
 
 // urutan: en, id, es, pt, ru

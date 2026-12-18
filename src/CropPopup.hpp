@@ -1,17 +1,18 @@
 #pragma once
 #include <Geode/Geode.hpp>
+#include "Ui.hpp"
 using namespace geode::prelude;
 
 class CropPopup : public Popup {
 protected:
-    std::vector<Slider*> m_sliders;
-    std::vector<CCLabelBMFont*> m_valueLabels;
-    CCLabelBMFont* m_selLabel = nullptr;
+    std::vector<ui::Slider*> m_sliders;
+    std::vector<ui::Label*> m_valueLabels;
+    ui::Label* m_selLabel = nullptr;
 
     bool init();
     ~CropPopup() override;
     void syncUI();
-    void onSlider(CCObject*);
+    void applySlider(int idx, float t);
     void onApply(CCObject*);
     void onResetCrop(CCObject*);
     void onCancel(CCObject*);

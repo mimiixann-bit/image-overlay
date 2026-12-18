@@ -1,5 +1,6 @@
 #pragma once
 #include <Geode/Geode.hpp>
+#include "Ui.hpp"
 #include <vector>
 using namespace geode::prelude;
 
@@ -10,11 +11,11 @@ protected:
     std::vector<CCMenuItem*> m_pageItems[kTabs];
     CCMenuItemToggler* m_tabs[kTabs] = {};
     int m_tab = 0;
-    CCLabelBMFont* m_fileLabel = nullptr;
-    CCLabelBMFont* m_statusLabel = nullptr;
-    CCLabelBMFont* m_layerLabel = nullptr;
-    Slider* m_sliders[6] = {};
-    CCLabelBMFont* m_valueLabels[6] = {};
+    ui::Label* m_fileLabel = nullptr;
+    ui::Label* m_statusLabel = nullptr;
+    ui::Label* m_layerLabel = nullptr;
+    ui::Slider* m_sliders[6] = {};
+    ui::Label* m_valueLabels[6] = {};
     CCMenuItemToggler* m_enableToggle = nullptr;
     CCMenuItemToggler* m_flipXToggle = nullptr;
     CCMenuItemToggler* m_flipYToggle = nullptr;
@@ -26,12 +27,12 @@ protected:
     bool init();
     ~OverlayPopup() override;
     void addSliderRow(int page, int idx, char const* name, float y);
-    CCMenuItemToggler* addToggle(int page, std::string const& text, SEL_MenuHandler cb, float x, float y, float maxW = 140.f);
-    CCMenuItem* addButton(int page, std::string const& text, char const* bg, SEL_MenuHandler cb, float x, float y);
+    CCMenuItemToggler* addToggle(int page, std::string const& text, SEL_MenuHandler cb, float x, float y, float maxW = 118.f);
+    CCMenuItem* addButton(int page, std::string const& text, ui::Style style, SEL_MenuHandler cb, float x, float y, float w = 108.f, float h = 28.f);
     void switchTab(int t);
     void syncUI();
     void onTab(CCObject*);
-    void onSlider(CCObject*);
+    void applySlider(int idx, float t);
     void onPick(CCObject*);
     void onEnable(CCObject*);
     void onFlipX(CCObject*);

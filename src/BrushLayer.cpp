@@ -25,19 +25,23 @@ bool BrushLayer::init() {
     m_cursor = CCDrawNode::create();
     this->addChild(m_cursor, 5);
 
-    auto hint = CCLabelBMFont::create(lang::tr("Paint over the image: Erase hides, Restore brings it back.").c_str(), lang::font("chatFont.fnt"));
-    hint->setScale(lang::fs("chatFont.fnt", 0.6f));
-    hint->setOpacity(230);
+    auto hint = ui::HudText::create(11.5f, win.width - 40.f);
+    hint->setText(lang::tr("Paint over the image: Erase hides, Restore brings it back."));
     hint->setAnchorPoint({0.5f, 1.f});
     hint->setPosition({win.width / 2.f, win.height - 8.f});
     this->addChild(hint);
 
-    m_sizeLabel = CCLabelBMFont::create("", lang::font("chatFont.fnt"));
-    m_sizeLabel->setScale(lang::fs("chatFont.fnt", 0.55f));
-    m_sizeLabel->setOpacity(230);
+    m_sizeLabel = ui::HudText::create(11.f);
     m_sizeLabel->setAnchorPoint({0.5f, 0.f});
-    m_sizeLabel->setPosition({win.width / 2.f, 50.f});
+    m_sizeLabel->setPosition({win.width / 2.f, 58.f});
     this->addChild(m_sizeLabel);
+
+    // tombol: jarak menyesuaikan lebar layar
+    float sp = std::min(92.f, (win.width - 24.f) / 6.f);
+    float bw = sp - 6.f;
+    auto bar = ui::roundRect({sp * 6.f + 10.f, 44.f}, 22.f, {14, 16, 24, 225}, 1.f, ui::kLine());
+    bar->setPosition({win.width / 2.f - sp * 3.f - 5.f, 4.f});
+    this->addChild(bar, -1);
 
     auto menu = CCMenu::create();
     menu->setPosition({0.f, 0.f});
@@ -45,27 +49,25 @@ bool BrushLayer::init() {
     this->addChild(menu);
 
     char const* names[2] = {"Erase", "Restore"};
-    float xs[2] = {-225.f, -135.f};
     for (int i = 0; i < 2; i++) {
-        float sc = lang::fs("goldFont.fnt", 0.45f);
-        auto off = ButtonSprite::create(lang::tr(names[i]).c_str(), lang::font("goldFont.fnt"), "GJ_button_04.png", sc);
-        auto on = ButtonSprite::create(lang::tr(names[i]).c_str(), lang::font("goldFont.fnt"), "GJ_button_01.png", sc);
+        auto txt = lang::tr(names[i]);
+        auto off = ui::buttonNode(txt, bw, 28.f, ui::Style::Secondary, 11.5f);
+        auto on = ui::buttonNode(txt, bw, 28.f, ui::Style::Primary, 11.5f);
         m_modeBtn[i] = CCMenuItemToggler::create(off, on, this, menu_selector(BrushLayer::onMode));
         m_modeBtn[i]->setTag(i + 1);
-        m_modeBtn[i]->setPosition({win.width / 2.f + xs[i], 26.f});
+        m_modeBtn[i]->setPosition({win.width / 2.f + (i - 2.5f) * sp, 26.f});
         menu->addChild(m_modeBtn[i]);
     }
-    auto mk = [&](char const* text, SEL_MenuHandler cb, float x, int tag, char const* bg) {
-        auto spr = ButtonSprite::create(lang::tr(text).c_str(), lang::font("goldFont.fnt"), bg, lang::fs("goldFont.fnt", 0.45f));
-        auto btn = CCMenuItemSpriteExtra::create(spr, this, cb);
+    auto mk = [&](char const* text, SEL_MenuHandler cb, int slot, int tag, ui::Style st) {
+        auto btn = ui::makeItem(ui::buttonNode(lang::tr(text), bw, 28.f, st, 11.5f), this, cb);
         btn->setTag(tag);
-        btn->setPosition({win.width / 2.f + x, 26.f});
+        btn->setPosition({win.width / 2.f + (slot - 2.5f) * sp, 26.f});
         menu->addChild(btn);
     };
-    mk("Smaller", menu_selector(BrushLayer::onSize), -45.f, -1, "GJ_button_02.png");
-    mk("Bigger", menu_selector(BrushLayer::onSize), 45.f, 1, "GJ_button_02.png");
-    mk("Clear", menu_selector(BrushLayer::onClear), 135.f, 0, "GJ_button_06.png");
-    mk("Done", menu_selector(BrushLayer::onDone), 225.f, 0, "GJ_button_01.png");
+    mk("Smaller", menu_selector(BrushLayer::onSize), 2, -1, ui::Style::Secondary);
+    mk("Bigger", menu_selector(BrushLayer::onSize), 3, 1, ui::Style::Secondary);
+    mk("Clear", menu_selector(BrushLayer::onClear), 4, 0, ui::Style::Danger);
+    mk("Done", menu_selector(BrushLayer::onDone), 5, 0, ui::Style::Primary);
 
     this->syncModes();
     return true;

@@ -48,6 +48,11 @@ Every action can be rebound in the mod settings. Defaults:
 
 Hold **Shift** for finer steps. Move and size keys work while the menu or Edit Mode is open; `[` / `]` and the mouse wheel also resize the brush in Brush Mode.
 
+## Menu font
+The menu uses its own text rendering. In the mod settings you can choose **Carlito** (similar to Corbel) or **Narrow** (similar to Arial Narrow).
+Want a different font? Copy any `.ttf` file into this mod's save folder and name it `font.ttf`.
+
 ## Credits
-Font for Español / Português / Русский: DejaVu Sans (free license, see resources/fonts/LICENSE-DejaVu.txt).
-Background removal model: U²-Net / U²-Netp by Xuebin Qin et al. (Apache License 2.0), converted from the rembg release.
+- Fonts: Carlito (tyPoland, SIL OFL 1.1) and Liberation Sans Narrow (Red Hat / Google, SIL OFL 1.1). Licenses are in `resources/fonts`.
+- Text rasterizer: stb_truetype by Sean Barrett (public domain).
+- Background removal model: U²-Net / U²-Netp by Xuebin Qin et al. (Apache License 2.0), converted from the rembg release.

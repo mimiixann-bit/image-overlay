@@ -1,8 +1,11 @@
 # v1.4.1
-- Fixed missing letters (accents and Cyrillic) in Español, Português and Русский: the mod now ships its own font
-- Popups and notifications also use the new font in those languages
+- New GUI: the whole menu (tabs, sliders, switches, buttons, crop, brush, edit mode, popups, notifications and the floating ball) has its own look instead of the Geometry Dash style
+- Text is drawn from TTF fonts bundled with the mod, so Español, Português and Русский show every letter correctly (the old bitmap font was garbled on some devices)
+- Menu font setting: Carlito (looks like Corbel) or Narrow (looks like Arial Narrow). Put a file named font.ttf in the mod save folder to use your own font
+- The menu is smaller (400x304) so it fits on phone screens
 - Remove background rewritten: a built-in AI model (U²-Net) finds the real subject, so hair, fingers, clothes and thin parts stay and only the background is removed. Works on photos, anime, drawings, logos and pixel art (plain backgrounds get a precise cut)
 - Android: picked images are detected by content, cancelled picker no longer shows an error
+
 # v1.4.0
 - Multi-layer, brush (with scroll/`[`/`]` resize and stretch-accurate coordinates), background removal on a separate thread with a topmost progress notice
 - Finger/mouse drag, pinch and mouse-wheel zoom (Edit Mode)

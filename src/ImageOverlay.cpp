@@ -382,7 +382,7 @@ bool ImageOverlay::ensureLoaded(Layer& L) {
         return false;
     }
     if (resized)
-        lang::notice(lang::trf("Image resized to {}px to save memory", lim), NotificationIcon::Info)->show();
+        ui::Toast::create(lang::trf("Image resized to {}px to save memory", lim), 3.f)->show();
     std::vector<uint8_t> b;
     if (readBlob(fileOf(L, ".brush"), kBrushMagic, L.w, L.h, 0, b)) L.brush = std::move(b);
     if (L.s.bgRemove) {
@@ -533,7 +533,7 @@ void ImageOverlay::resetTransform() {
 
 void ImageOverlay::showNote() {
     if (m_note) return;
-    m_note = lang::notice(lang::tr("Processing background..."), NotificationIcon::Loading, 0.f);
+    m_note = ui::Toast::create(lang::tr("Processing background..."), 0.f, true);
     m_note->show();
     m_note->setZOrder(100800);
 }
