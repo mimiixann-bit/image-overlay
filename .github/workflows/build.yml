@@ -1,5 +1,9 @@
 name: Build
-on: { workflow_dispatch: , push: { branches: [main] } }
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
 jobs:
   build:
     strategy:
@@ -15,7 +19,9 @@ jobs:
       - uses: geode-sdk/build-geode-mod@main
         with:
           combine: true
+          sccache: false
           target: ${{ matrix.config.target }}
+
   package:
     name: Package
     needs: build
@@ -24,4 +30,6 @@ jobs:
       - uses: geode-sdk/build-geode-mod/combine@main
         id: build
       - uses: actions/upload-artifact@v4
-        with: { name: Build Output, path: "${{ steps.build.outputs.build-output }}" }
+        with:
+          name: Build Output
+          path: "${{ steps.build.outputs.build-output }}"
