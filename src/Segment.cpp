@@ -558,38 +558,98 @@ void guidedFilterColor(std::vector<float> I[3], std::vector<float>& p, int W, in
         p[i] = std::clamp(ma[0][i] * I[0][i] + ma[1][i] * I[1][i] + ma[2][i] * I[2][i] + buf[i], 0.f, 1.f);
 }
 
-// Dari mask kasar (grid ws x hs, 0..1) ke alpha resolusi penuh, tepi menempel ke gambar asli.
-std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, std::vector<float> const& m, int ws, int hs) {
+// Keputusan warna pada piksel yang diragukan jaringan: area yang pasti subjek / pasti latar dipakai
+// untuk mempelajari warna keduanya, lalu piksel di antaranya (celah rambut, ikan kecil di tepi, bayangan)
+// ditentukan oleh warnanya. P (di-edit di tempat) = peluang subjek 0..1.
+void colorRefine(std::vector<float> I[3], std::vector<float>& P, int W, int H) {
+    size_t N = (size_t)W * H;
+    size_t nf = 0, nb = 0;
+    for (size_t i = 0; i < N; i++) { if (P[i] > 0.95f) nf++; else if (P[i] < 0.03f) nb++; }
+    if (nf < 80 || nb < 80) return;
+    std::vector<Col> sf, sb;
+    size_t stepF = std::max<size_t>(1, nf / 6000), stepB = std::max<size_t>(1, nb / 6000);
+    size_t cf = 0, cb = 0;
+    for (size_t i = 0; i < N; i++) {
+        if (P[i] > 0.95f) { if (cf++ % stepF == 0) sf.push_back({I[0][i] * 255.f, I[1][i] * 255.f, I[2][i] * 255.f}); }
+        else if (P[i] < 0.03f) { if (cb++ % stepB == 0) sb.push_back({I[0][i] * 255.f, I[1][i] * 255.f, I[2][i] * 255.f}); }
+    }
+    Gmm gF, gB;
+    fitGmm(gF, sf, 40.f);
+    fitGmm(gB, sb, 40.f);
+    // seberapa "wajar" warna ini di tiap model: bandingkan dengan sebaran biaya piksel bibitnya sendiri
+    auto quant = [](Gmm const& g, std::vector<Col> const& samples, float qlo, float qhi, float& lo, float& hi) {
+        std::vector<float> c;
+        c.reserve(samples.size());
+        for (auto const& p : samples) c.push_back(g.cost(p[0], p[1], p[2]));
+        std::sort(c.begin(), c.end());
+        lo = c[(size_t)(c.size() * qlo)];
+        hi = c[std::min(c.size() - 1, (size_t)(c.size() * qhi))];
+    };
+    float fLo, fHi, bLo, bHi;
+    quant(gF, sf, 0.70f, 0.97f, fLo, fHi);
+    quant(gB, sb, 0.70f, 0.97f, bLo, bHi);
+    auto explained = [](float cost, float lo, float hi) { return 1.f - smoothstep(lo, std::max(hi, lo + 1.f), cost); };
+    for (size_t i = 0; i < N; i++) {
+        float p = P[i];
+        if (p > 0.95f || p < 0.03f) continue;
+        float r = I[0][i] * 255.f, g = I[1][i] * 255.f, b = I[2][i] * 255.f;
+        float ef = explained(gF.cost(r, g, b), fLo, fHi);   // 1 = warna lazim untuk subjek
+        float eb = explained(gB.cost(r, g, b), bLo, bHi);   // 1 = warna lazim untuk latar
+        float pc = std::clamp(p, 0.02f, 0.98f);
+        // warna hanya memutuskan kalau SATU model menjelaskan piksel dan yang lain tidak
+        float score = std::log(pc / (1.f - pc)) + 3.4f * (ef - eb);
+        P[i] = 1.f / (1.f + std::exp(-score));
+    }
+}
+
+// Dari peta peluang jaringan ke alpha resolusi penuh, tepi menempel ke gambar asli.
+std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap const& pm) {
     float s = std::min(1.f, 1000.f / (float)std::max(w, h));
     int mw = std::max(8, (int)std::lround(w * s)), mh = std::max(8, (int)std::lround(h * s));
     size_t N = (size_t)mw * mh;
-    std::vector<float> I[3] = {std::vector<float>(N), std::vector<float>(N), std::vector<float>(N)}, p(N);
+    std::vector<float> I[3] = {std::vector<float>(N), std::vector<float>(N), std::vector<float>(N)}, p(N), prior(N);
     for (int y = 0; y < mh; y++) {
         int y0 = (int)((long long)y * h / mh), y1 = std::max(y0 + 1, (int)((long long)(y + 1) * h / mh));
-        float fy = (y + 0.5f) * hs / mh - 0.5f;
-        int gy0 = std::clamp((int)std::floor(fy), 0, hs - 1), gy1 = std::min(hs - 1, gy0 + 1);
-        float ty = std::clamp(fy - gy0, 0.f, 1.f);
         for (int x = 0; x < mw; x++) {
             int x0 = (int)((long long)x * w / mw), x1 = std::max(x0 + 1, (int)((long long)(x + 1) * w / mw));
-            double r = 0, g = 0, b = 0; int c = 0;
+            double r = 0, g = 0, b = 0; int c = 0, tot = 0;
             for (int yy = y0; yy < y1 && yy < h; yy++)
                 for (int xx = x0; xx < x1 && xx < w; xx++) {
                     auto q = rgba + ((size_t)yy * w + xx) * 4;
+                    tot++;
                     if (q[3] < 10) continue;
                     r += q[0]; g += q[1]; b += q[2]; c++;
                 }
             size_t i = (size_t)y * mw + x;
             if (c) { I[0][i] = (float)(r / c / 255.0); I[1][i] = (float)(g / c / 255.0); I[2][i] = (float)(b / c / 255.0); }
-            float fx = (x + 0.5f) * ws / mw - 0.5f;
-            int gx0 = std::clamp((int)std::floor(fx), 0, ws - 1), gx1 = std::min(ws - 1, gx0 + 1);
-            float tx = std::clamp(fx - gx0, 0.f, 1.f);
-            p[i] = (m[(size_t)gy0 * ws + gx0] * (1 - tx) + m[(size_t)gy0 * ws + gx1] * tx) * (1 - ty) +
-                   (m[(size_t)gy1 * ws + gx0] * (1 - tx) + m[(size_t)gy1 * ws + gx1] * tx) * ty;
+            bool transparent = c * 2 < tot || c == 0;
+            p[i] = transparent ? 0.f : sampleP(pm, (x + 0.5f) / mw, (y + 0.5f) / mh);
         }
     }
-    int r = std::max(3, std::max(mw, mh) / 70);
-    guidedFilterColor(I, p, mw, mh, r, 3e-4f);
+    prior = p;
+    colorRefine(I, p, mw, mh);
+    int r = std::max(3, std::max(mw, mh) / 90);
+    guidedFilterColor(I, p, mw, mh, r, 2e-4f);
     for (auto& v : I) std::vector<float>().swap(v);
+
+    // buang bintik kecil yang tidak yakin (sisa latar yang lolos)
+    {
+        std::vector<int> comp(N, -1), q;
+        size_t minSize = std::max<size_t>(6, N / 3000);
+        for (size_t i = 0; i < N; i++) if (p[i] > 0.5f && comp[i] < 0) {
+            q.clear(); q.push_back((int)i); comp[i] = (int)i; double sp = 0;
+            for (size_t qi = 0; qi < q.size(); qi++) {
+                int u = q[qi]; sp += prior[u];
+                int x = u % mw, y = u / mw;
+                int nb[4] = {x > 0 ? u - 1 : -1, x < mw - 1 ? u + 1 : -1, y > 0 ? u - mw : -1, y < mh - 1 ? u + mw : -1};
+                for (int v : nb) if (v >= 0 && comp[v] < 0 && p[v] > 0.5f) { comp[v] = (int)i; q.push_back(v); }
+            }
+            if (q.size() < minSize && sp / q.size() < 0.7) for (int u : q) p[u] = 0.f;
+        }
+    }
+    size_t fg = 0;
+    for (size_t i = 0; i < N; i++) fg += p[i] > 0.5f;
+    if (fg < N / 200 || fg > N - N / 200) return {};
 
     std::vector<uint8_t> out((size_t)w * h, 0);
     for (int y = 0; y < h; y++) {
@@ -604,77 +664,21 @@ std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, std::vec
             float tx = std::clamp(fx - x0, 0.f, 1.f);
             float f = (p[(size_t)y0 * mw + x0] * (1 - tx) + p[(size_t)y0 * mw + x1] * tx) * (1 - ty) +
                       (p[(size_t)y1 * mw + x0] * (1 - tx) + p[(size_t)y1 * mw + x1] * tx) * ty;
-            out[(size_t)y * w + x] = (uint8_t)std::lround(smoothstep(0.12f, 0.70f, f) * 255.f);
+            out[(size_t)y * w + x] = (uint8_t)std::lround(smoothstep(0.22f, 0.78f, f) * 255.f);
         }
     }
     return out;
 }
 
-// ---- jalur AI: prior dari jaringan saraf + graph-cut warna ----
-std::vector<uint8_t> aiCut(uint8_t const* rgba, int w, int h, ProbMap const& P320) {
-    float sc = std::max(1.f, std::max(w, h) / 224.f);
-    int ws = std::max(8, (int)std::lround(w / sc)), hs = std::max(8, (int)std::lround(h / sc));
-    int N = ws * hs;
-    std::vector<Col> img(N);
-    std::vector<uint8_t> hardBg(N, 0);
-    for (int sy = 0; sy < hs; sy++) {
-        int y0 = (int)((long long)sy * h / hs), y1 = std::max(y0 + 1, (int)((long long)(sy + 1) * h / hs));
-        for (int sx = 0; sx < ws; sx++) {
-            int x0 = (int)((long long)sx * w / ws), x1 = std::max(x0 + 1, (int)((long long)(sx + 1) * w / ws));
-            double r = 0, g = 0, b = 0; int cnt = 0, total = 0;
-            for (int y = y0; y < y1 && y < h; y++)
-                for (int x = x0; x < x1 && x < w; x++) {
-                    auto p = rgba + ((size_t)y * w + x) * 4;
-                    total++;
-                    if (p[3] < 10) continue;
-                    r += p[0]; g += p[1]; b += p[2]; cnt++;
-                }
-            int i = sy * ws + sx;
-            if (cnt * 2 < total || cnt == 0) { hardBg[i] = 1; img[i] = {0, 0, 0}; }
-            else img[i] = {(float)(r / cnt), (float)(g / cnt), (float)(b / cnt)};
-        }
-    }
-    std::vector<float> Pg(N);
+// ---- jalur AI: peta peluang jaringan + keputusan warna + guided filter ----
+std::vector<uint8_t> aiCut(uint8_t const* rgba, int w, int h, ProbMap const& pm) {
+    const int S = U2Net::kSize;
     long conf = 0;
-    for (int y = 0; y < hs; y++)
-        for (int x = 0; x < ws; x++) {
-            int i = y * ws + x;
-            Pg[i] = hardBg[i] ? 0.f : sampleP(P320, (x + 0.5f) / ws, (y + 0.5f) / hs);
-            if (Pg[i] > 0.5f) conf++;
-        }
-    if (conf < N / 200) return {};
-
-    // Alpha lembut dari jaringan: bagian tipis (rambut, jari, lengan) bernilai sedang dan tetap terjaga
-    std::vector<float> m(N);
-    for (int i = 0; i < N; i++) m[i] = hardBg[i] ? 0.f : smoothstep(0.06f, 0.45f, Pg[i]);
-
-    // bersihkan: buang bintik kecil yang tidak yakin; lubang yang menurut jaringan subjek diisi
-    std::vector<int> comp(N, -1), q;
-    for (int i = 0; i < N; i++) if (m[i] > 0.5f && comp[i] < 0) {
-        q.clear(); q.push_back(i); comp[i] = i; double sp = 0;
-        for (size_t qi = 0; qi < q.size(); qi++) {
-            int u = q[qi]; sp += Pg[u];
-            int x = u % ws, y = u / ws;
-            int nb[4] = {x > 0 ? u - 1 : -1, x < ws - 1 ? u + 1 : -1, y > 0 ? u - ws : -1, y < hs - 1 ? u + ws : -1};
-            for (int v : nb) if (v >= 0 && comp[v] < 0 && m[v] > 0.5f) { comp[v] = i; q.push_back(v); }
-        }
-        if ((int)q.size() < std::max(3, N / 500) && sp / q.size() < 0.5) for (int u : q) m[u] = 0.f;
-    }
-    std::fill(comp.begin(), comp.end(), -1);
-    for (int i = 0; i < N; i++) if (m[i] <= 0.5f && comp[i] < 0) {
-        q.clear(); q.push_back(i); comp[i] = i; bool border = false; double sp = 0;
-        for (size_t qi = 0; qi < q.size(); qi++) {
-            int u = q[qi]; sp += Pg[u];
-            int x = u % ws, y = u / ws;
-            if (x == 0 || y == 0 || x == ws - 1 || y == hs - 1 || hardBg[u]) border = true;
-            int nb[4] = {x > 0 ? u - 1 : -1, x < ws - 1 ? u + 1 : -1, y > 0 ? u - ws : -1, y < hs - 1 ? u + ws : -1};
-            for (int v : nb) if (v >= 0 && comp[v] < 0 && m[v] <= 0.5f) { comp[v] = i; q.push_back(v); }
-        }
-        if (!border && sp / q.size() > 0.35) for (int u : q) m[u] = 1.f;
-    }
-    long fg = 0; for (int i = 0; i < N; i++) fg += m[i] > 0.5f;
-    if (fg < N / 200 || fg > N - N / 200) return {};
-    return refineToFullRes(rgba, w, h, m, ws, hs);
+    for (int y = 0; y < S; y++)
+        for (int x = 0; x < S; x++)
+            if (pm.full[(size_t)y * S + x] > 0.5f) conf++;
+    if (conf < (long)S * S / 200) return {};
+    return refineToFullRes(rgba, w, h, pm);
 }
 
 // ---- jalur latar polos (anime, logo, pixel art, studio): penyiraman warna dari tepi ----
@@ -773,13 +777,13 @@ std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
                 for (int v : nb) if (v >= 0 && !B[v] && !seen[v] && isBg((size_t)v)) { seen[v] = 1; cq.push_back(v); }
             }
             size_t samples = (cq.size() + 15) / 16;
-            if (cq.size() >= 6 && sp / samples < 0.3) for (int u : cq) B[u] = 1;
+            if (cq.size() >= 4 && sp / samples < 0.88) for (int u : cq) B[u] = 1;
         }
         // kebocoran: piksel latar dengan keyakinan subjek tinggi dikembalikan
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 size_t i = (size_t)y * w + x;
-                if (B[i] && rgba[i * 4 + 3] >= 10 && probAt(x, y) > 0.6f) B[i] = 0;
+                if (B[i] && rgba[i * 4 + 3] >= 10 && probAt(x, y) > 0.93f) B[i] = 0;
             }
     }
 

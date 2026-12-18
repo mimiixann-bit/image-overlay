@@ -35,6 +35,14 @@ void FloatingBall::setWanted(bool on) {
     ImageOverlay::get()->notifyChange();
 }
 
+void FloatingBall::restyle() {
+    if (s_ball) {
+        s_ball->removeFromParent();
+        s_ball = nullptr;
+    }
+    refresh();
+}
+
 void FloatingBall::refresh() {
     if (wanted()) {
         if (!s_ball) {
@@ -73,6 +81,10 @@ bool FloatingBall::ccTouchBegan(CCTouch* touch, CCEvent*) {
     if (std::sqrt(dx * dx + dy * dy) > kRadius + 8.f) return false;
     m_dragging = true;
     m_moved = 0.f;
+    if (ui::theme().anim) {   // menciut halus saat ditekan
+        m_icon->stopAllActions();
+        m_icon->runAction(CCEaseOut::create(CCScaleTo::create(0.1f, 0.88f), 2.f));
+    }
     return true; // sentuhan ini milik bola, tidak diteruskan ke game
 }
 
@@ -92,6 +104,7 @@ void FloatingBall::ccTouchMoved(CCTouch* touch, CCEvent*) {
 void FloatingBall::ccTouchEnded(CCTouch*, CCEvent*) {
     if (!m_dragging) return;
     m_dragging = false;
+    ui::popIn(m_icon, 0.88f);   // melenting kembali
     if (m_moved < 14.f) {
         OverlayPopup::toggle(); // tap = buka/tutup menu
     } else {
@@ -101,6 +114,7 @@ void FloatingBall::ccTouchEnded(CCTouch*, CCEvent*) {
 
 void FloatingBall::ccTouchCancelled(CCTouch*, CCEvent*) {
     m_dragging = false;
+    ui::popIn(m_icon, 0.88f);
     this->savePos();
 }
 

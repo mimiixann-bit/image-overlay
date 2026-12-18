@@ -53,6 +53,7 @@ void CropPopup::onClose(CCObject* sender) {
 bool CropPopup::init() {
     const float W = 360.f, H = 268.f;
     if (!Popup::init(W, H)) return false;
+    m_noElasticity = true;
     m_bgSprite->setVisible(false);
     m_closeBtn->setVisible(false);
     m_closeBtn->setEnabled(false);
@@ -75,7 +76,7 @@ bool CropPopup::init() {
     info->setPosition({20.f, H - 46.f});
     m_mainLayer->addChild(info);
 
-    auto card = ui::roundRect({W - 24.f, 118.f}, 12.f, {255, 255, 255, 9}, 1.f, ui::kLine());
+    auto card = ui::roundRect({W - 24.f, 118.f}, ui::rad(118.f, 22.f), {255, 255, 255, 9}, 1.f, ui::kLine());
     card->setPosition({12.f, H - 62.f - 118.f});
     m_mainLayer->addChild(card, -9);
 
@@ -120,6 +121,7 @@ bool CropPopup::init() {
     tip->setPosition({size.width / 2.f, 16.f});
     m_mainLayer->addChild(tip);
 
+    ui::popIn(m_mainLayer);
     mgr->addKeyUser(1);
     mgr->beginCropEdit();
     mgr->onCropChange = [this]() { this->syncUI(); };

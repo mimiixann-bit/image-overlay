@@ -7,21 +7,40 @@ using namespace geode::prelude;
 
 // Komponen GUI milik mod ini (tidak memakai tampilan/gaya bawaan Geometry Dash):
 // teks dari font TTF sendiri, panel, tombol, switch, slider, dan toast. Semua digambar
-// dengan CCDrawNode + tekstur teks, jadi sama persis di Windows dan Android.
+// dengan CCDrawNode (poligon) + tekstur teks, jadi sama persis di Windows dan Android.
+// Warna, kebulatan sudut, glow dan animasi bisa diatur lewat tema (tab Settings).
 namespace ui {
-    // ---- warna tema ----
-    inline ccColor4B kPanel()     { return {22, 24, 32, 250}; }
-    inline ccColor4B kSurface()   { return {40, 44, 58, 255}; }
-    inline ccColor4B kSurface2()  { return {58, 63, 82, 255}; }
-    inline ccColor4B kAccent()    { return {99, 120, 255, 255}; }
-    inline ccColor4B kDanger()    { return {232, 84, 96, 255}; }
-    inline ccColor4B kLine()      { return {255, 255, 255, 26}; }
-    inline ccColor3B kText()      { return {238, 241, 248}; }
-    inline ccColor3B kSubtext()   { return {152, 160, 182}; }
+    // ---- tema (disimpan otomatis) ----
+    struct Theme {
+        ccColor3B accent{99, 120, 255};
+        ccColor3B panel{22, 24, 32};
+        ccColor3B text{238, 241, 248};
+        int round = 60;        // 1..100
+        int panelAlpha = 96;   // 40..100 (%)
+        bool glow = true;
+        int glowAmt = 50;      // 0..100
+        bool anim = true;
+        int bounce = 60;       // 0..100
+    };
+    Theme& theme();
+    void saveTheme();
+    void resetTheme();
+    std::string toHex(ccColor3B c);
+    bool parseHex(std::string s, ccColor3B& out);
+
+    ccColor4B kPanel();
+    ccColor4B kSurface();
+    ccColor4B kSurface2();
+    ccColor4B kAccent();
+    ccColor4B kDanger();
+    ccColor4B kLine();
+    ccColor3B kText();
+    ccColor3B kSubtext();
 
     enum class Style { Primary, Secondary, Danger, Ghost };
 
     float scaleFactor();
+    float rad(float minSide, float cap);   // radius sudut dari pengaturan "Roundness"
 
     // ---- teks ----
     class Label : public CCNodeRGBA {
@@ -36,8 +55,8 @@ namespace ui {
     protected:
         bool initLabel(std::string const& text, float pt, ccColor3B color, float maxW, Align align, bool bold);
         void rebuild();
-        std::string m_text;
         void applyFit();
+        std::string m_text;
         float m_pt = 12.f, m_maxW = 0.f, m_fitW = 0.f;
         Align m_align = Align::Left;
         bool m_bold = false;
@@ -47,14 +66,16 @@ namespace ui {
 
     // ---- bentuk ----
     CCDrawNode* roundRect(CCSize size, float radius, ccColor4B fill, float borderWidth = 0.f, ccColor4B border = {0, 0, 0, 0});
-    CCNode* panel(CCSize size, float radius = 14.f);                 // bayangan + latar + garis tipis
+    CCNode* glow(CCSize size, float radius, ccColor3B color, float strength = 1.f);   // cahaya lembut di belakang bentuk
+    CCNode* panel(CCSize size, float radius = -1.f);                                 // bayangan + glow + latar + garis tipis
     CCNode* buttonNode(std::string const& text, float w, float h, Style st, float pt = 12.f);
     CCNode* tabNode(std::string const& text, float w, float h, bool on, float pt = 12.f);
     CCNode* switchNode(bool on);
     CCNode* closeIcon(float size = 24.f);
     CCNode* arrowIcon(bool left, float size = 24.f);
     CCNode* ballIcon(float radius);                                   // ikon bola melayang
-    CCMenuItemSpriteExtra* makeItem(CCNode* spr, CCObject* target, SEL_MenuHandler cb, float bounce = 1.08f);
+    CCMenuItemSpriteExtra* makeItem(CCNode* spr, CCObject* target, SEL_MenuHandler cb);
+    void popIn(CCNode* node, float from = -1.f);                      // animasi muncul/lepas (bouncy/halus sesuai tema)
 
     // teks dengan latar kapsul transparan (untuk HUD di atas level/editor), ukuran mengikuti isi
     class HudText : public CCNode {
@@ -74,7 +95,9 @@ namespace ui {
         static Slider* create(float width, int touchPriority);
         void setValue(float v);                    // 0..1, tidak memanggil onChange
         float value() const { return m_value; }
+        void setFill(ccColor4B c);                 // warna bagian terisi (default: warna aksen tema)
         std::function<void(float)> onChange;
+        std::function<void()> onRelease;
     protected:
         bool initSlider(float width, int touchPriority);
         void redraw();
@@ -84,7 +107,8 @@ namespace ui {
         void ccTouchEnded(CCTouch* t, CCEvent* e) override;
         void ccTouchCancelled(CCTouch* t, CCEvent* e) override;
         float m_width = 100.f, m_height = 24.f, m_value = 0.f;
-        bool m_drag = false;
+        bool m_drag = false, m_customFill = false;
+        ccColor4B m_fill = {99, 120, 255, 255};
         CCDrawNode* m_draw = nullptr;
     };
 

@@ -46,6 +46,7 @@ namespace {
             auto textSize = text->getContentSize();
             const float H = std::max(150.f, 92.f + textSize.height + 28.f);
             if (!Popup::init(W, H)) return false;
+            m_noElasticity = true;
             m_onOk = std::move(onOk);
             m_bgSprite->setVisible(false);
             m_closeBtn->setVisible(false);
@@ -74,6 +75,7 @@ namespace {
                 mk(cancel, ui::Style::Secondary, menu_selector(DialogPopup::onCancelBtn), size.width / 2.f - 66.f);
                 mk(ok, ui::Style::Primary, menu_selector(DialogPopup::onOkBtn), size.width / 2.f + 66.f);
             }
+            ui::popIn(m_mainLayer);
             return true;
         }
 
@@ -112,6 +114,27 @@ using Row = std::array<char const*, 5>;
 static std::unordered_map<std::string, Row> const& table() {
     static std::unordered_map<std::string, Row> t = {
         {"Image", {"Image", "Gambar", "Imagen", "Imagem", "Картинка"}},
+        {"Settings", {"Settings", "Pengaturan", "Configuración", "Configurações", "Настройки"}},
+        {"Color", {"Color", "Warna", "Color", "Cor", "Цвет"}},
+        {"Shape", {"Shape", "Bentuk", "Forma", "Forma", "Форма"}},
+        {"Effects", {"Effects", "Efek", "Efectos", "Efeitos", "Эффекты"}},
+        {"Accent", {"Accent", "Aksen", "Acento", "Destaque", "Акцент"}},
+        {"Panel", {"Panel", "Panel", "Panel", "Painel", "Панель"}},
+        {"Text", {"Text", "Teks", "Texto", "Texto", "Текст"}},
+        {"Red", {"Red", "Merah", "Rojo", "Vermelho", "Красный"}},
+        {"Green", {"Green", "Hijau", "Verde", "Verde", "Зелёный"}},
+        {"Blue", {"Blue", "Biru", "Azul", "Azul", "Синий"}},
+        {"Hex code", {"Hex code", "Kode hex", "Código hex", "Código hex", "Hex-код"}},
+        {"Invalid color code", {"Invalid color code", "Kode warna tidak valid", "Código de color no válido", "Código de cor inválido", "Неверный код цвета"}},
+        {"Roundness", {"Roundness", "Kebulatan", "Redondez", "Arredondamento", "Скругление"}},
+        {"Panel opacity", {"Panel opacity", "Opasitas panel", "Opacidad del panel", "Opacidade do painel", "Непрозрачность панели"}},
+        {"Preview", {"Preview", "Pratinjau", "Vista previa", "Pré-visualização", "Просмотр"}},
+        {"Glow", {"Glow", "Cahaya", "Brillo", "Brilho", "Свечение"}},
+        {"Glow strength", {"Glow strength", "Kekuatan cahaya", "Intensidad del brillo", "Intensidade do brilho", "Сила свечения"}},
+        {"Animations", {"Animations", "Animasi", "Animaciones", "Animações", "Анимации"}},
+        {"Bounciness", {"Bounciness", "Kekenyalan", "Rebote", "Elasticidade", "Упругость"}},
+        {"Preview animation", {"Preview animation", "Coba animasi", "Probar animación", "Testar animação", "Показать анимацию"}},
+        {"Reset theme", {"Reset theme", "Reset tema", "Restablecer tema", "Redefinir tema", "Сбросить тему"}},
         {"Display", {"Display", "Tampilan", "Pantalla", "Exibição", "Показ"}},
         {"Hide in level", {"Hide in level", "Sembunyikan di level", "Ocultar en nivel", "Ocultar no nível", "Скрыть в уровне"}},
         {"Hide in creator", {"Hide in creator", "Sembunyikan di creator", "Ocultar en el editor", "Ocultar no editor", "Скрыть в редакторе"}},

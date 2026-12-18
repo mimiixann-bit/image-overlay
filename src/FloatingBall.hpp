@@ -19,6 +19,8 @@ public:
     static FloatingBall* create();
     // buat/hapus bola sesuai pengaturan tersimpan
     static void refresh();
+    // bangun ulang bola (dipakai saat tema berubah)
+    static void restyle();
     static bool wanted();
     static void setWanted(bool on);
 };

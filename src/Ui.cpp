@@ -6,6 +6,93 @@
 
 namespace ui {
 
+// ===================== tema =====================
+namespace {
+    bool g_themeLoaded = false;
+
+    GLubyte clampByte(float v) { return (GLubyte)std::clamp((int)std::lround(v), 0, 255); }
+
+    ccColor4B mixc(ccColor3B a, ccColor3B b, float t, GLubyte alpha = 255) {
+        return {clampByte(a.r + (b.r - a.r) * t), clampByte(a.g + (b.g - a.g) * t), clampByte(a.b + (b.b - a.b) * t), alpha};
+    }
+
+    float luminance(ccColor3B c) { return (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) / 255.f; }
+}
+
+std::string toHex(ccColor3B c) {
+    return fmt::format("#{:02X}{:02X}{:02X}", c.r, c.g, c.b);
+}
+
+bool parseHex(std::string s, ccColor3B& out) {
+    s.erase(std::remove_if(s.begin(), s.end(), [](unsigned char ch) { return std::isspace(ch) != 0; }), s.end());
+    if (!s.empty() && s[0] == '#') s.erase(0, 1);
+    if (s.size() == 3) s = std::string{s[0], s[0], s[1], s[1], s[2], s[2]};
+    if (s.size() != 6) return false;
+    int v[3];
+    for (int i = 0; i < 3; i++) {
+        int hi, lo;
+        auto hex = [](char ch) { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1; };
+        hi = hex(s[i * 2]); lo = hex(s[i * 2 + 1]);
+        if (hi < 0 || lo < 0) return false;
+        v[i] = hi * 16 + lo;
+    }
+    out = {(GLubyte)v[0], (GLubyte)v[1], (GLubyte)v[2]};
+    return true;
+}
+
+Theme& theme() {
+    static Theme t;
+    if (!g_themeLoaded) {
+        g_themeLoaded = true;
+        auto m = Mod::get();
+        ccColor3B c;
+        if (parseHex(m->getSavedValue<std::string>("ui-accent", "#6378FF"), c)) t.accent = c;
+        if (parseHex(m->getSavedValue<std::string>("ui-panel", "#161820"), c)) t.panel = c;
+        if (parseHex(m->getSavedValue<std::string>("ui-text", "#EEF1F8"), c)) t.text = c;
+        t.round = std::clamp((int)m->getSavedValue<int64_t>("ui-round", 60), 1, 100);
+        t.panelAlpha = std::clamp((int)m->getSavedValue<int64_t>("ui-panel-alpha", 96), 40, 100);
+        t.glow = m->getSavedValue<bool>("ui-glow", true);
+        t.glowAmt = std::clamp((int)m->getSavedValue<int64_t>("ui-glow-amt", 50), 0, 100);
+        t.anim = m->getSavedValue<bool>("ui-anim", true);
+        t.bounce = std::clamp((int)m->getSavedValue<int64_t>("ui-bounce", 60), 0, 100);
+    }
+    return t;
+}
+
+void saveTheme() {
+    auto& t = theme();
+    auto m = Mod::get();
+    m->setSavedValue<std::string>("ui-accent", toHex(t.accent));
+    m->setSavedValue<std::string>("ui-panel", toHex(t.panel));
+    m->setSavedValue<std::string>("ui-text", toHex(t.text));
+    m->setSavedValue<int64_t>("ui-round", t.round);
+    m->setSavedValue<int64_t>("ui-panel-alpha", t.panelAlpha);
+    m->setSavedValue<bool>("ui-glow", t.glow);
+    m->setSavedValue<int64_t>("ui-glow-amt", t.glowAmt);
+    m->setSavedValue<bool>("ui-anim", t.anim);
+    m->setSavedValue<int64_t>("ui-bounce", t.bounce);
+}
+
+void resetTheme() {
+    theme() = Theme();
+    saveTheme();
+}
+
+ccColor4B kPanel() { auto& t = theme(); return {t.panel.r, t.panel.g, t.panel.b, clampByte(255.f * t.panelAlpha / 100.f)}; }
+ccColor4B kSurface() { auto& t = theme(); return mixc(t.panel, luminance(t.panel) > 0.55f ? ccColor3B{0, 0, 0} : ccColor3B{255, 255, 255}, 0.07f); }
+ccColor4B kSurface2() { auto& t = theme(); return mixc(t.panel, luminance(t.panel) > 0.55f ? ccColor3B{0, 0, 0} : ccColor3B{255, 255, 255}, 0.17f); }
+ccColor4B kAccent() { auto& t = theme(); return {t.accent.r, t.accent.g, t.accent.b, 255}; }
+ccColor4B kDanger() { return {232, 84, 96, 255}; }
+ccColor4B kLine() { auto& t = theme(); return {t.text.r, t.text.g, t.text.b, 30}; }
+ccColor3B kText() { return theme().text; }
+ccColor3B kSubtext() { auto& t = theme(); auto c = mixc(t.text, t.panel, 0.42f); return {c.r, c.g, c.b}; }
+
+float rad(float minSide, float cap) {
+    float t = std::clamp(theme().round, 1, 100) / 100.f;
+    return std::clamp(cap * t, 1.f, std::max(1.f, minSide * 0.5f));
+}
+
+// ===================== font & teks =====================
 namespace {
     ccColor4F pm(ccColor4B c) {   // CCDrawNode memakai alpha ter-premultiply
         float a = c.a / 255.f;
@@ -66,9 +153,20 @@ namespace {
         return spr;
     }
 
+    // ---- bentuk dasar: semuanya poligon (drawDot/drawSegment GD tidak merender bulat dengan benar) ----
+    void dedupe(std::vector<CCPoint>& pts) {
+        std::vector<CCPoint> out;
+        for (auto const& p : pts) {
+            if (!out.empty() && std::abs(out.back().x - p.x) < 0.05f && std::abs(out.back().y - p.y) < 0.05f) continue;
+            out.push_back(p);
+        }
+        while (out.size() > 1 && std::abs(out.front().x - out.back().x) < 0.05f && std::abs(out.front().y - out.back().y) < 0.05f) out.pop_back();
+        pts.swap(out);
+    }
+
     void roundPoints(std::vector<CCPoint>& pts, float x, float y, float w, float h, float r) {
         r = std::clamp(r, 0.f, std::min(w, h) * 0.5f);
-        int steps = r < 3.f ? 1 : 7;
+        int steps = r < 2.f ? 1 : r < 6.f ? 4 : 8;
         auto arc = [&](float cx, float cy, float a0) {
             for (int i = 0; i <= steps; i++) {
                 float a = (a0 + 90.f * i / steps) * 3.14159265f / 180.f;
@@ -79,12 +177,49 @@ namespace {
         arc(x + w - r, y + h - r, 0.f);     // kanan-atas
         arc(x + r, y + h - r, 90.f);        // kiri-atas
         arc(x + r, y + r, 180.f);           // kiri-bawah
+        dedupe(pts);
     }
 
     void drawRound(CCDrawNode* d, float x, float y, float w, float h, float r, ccColor4B fill, float bw = 0.f, ccColor4B border = {0, 0, 0, 0}) {
         std::vector<CCPoint> pts;
         roundPoints(pts, x, y, w, h, r);
+        if (pts.size() < 3) return;
         d->drawPolygon(pts.data(), (unsigned)pts.size(), pm(fill), bw, pm(border));
+    }
+
+    void drawCircle(CCDrawNode* d, CCPoint c, float r, ccColor4B fill) {
+        int n = r < 3.f ? 12 : r < 10.f ? 20 : 32;
+        std::vector<CCPoint> pts;
+        pts.reserve(n);
+        for (int i = 0; i < n; i++) {
+            float a = 6.28318531f * i / n;
+            pts.push_back({c.x + r * std::cos(a), c.y + r * std::sin(a)});
+        }
+        d->drawPolygon(pts.data(), (unsigned)n, pm(fill), 0.f, pm({0, 0, 0, 0}));
+    }
+
+    void drawLine(CCDrawNode* d, CCPoint a, CCPoint b, float w, ccColor4B col) {
+        float dx = b.x - a.x, dy = b.y - a.y;
+        float len = std::sqrt(dx * dx + dy * dy);
+        if (len < 0.01f) return;
+        float nx = -dy / len * w * 0.5f, ny = dx / len * w * 0.5f;
+        CCPoint q[4] = {{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}};
+        d->drawPolygon(q, 4, pm(col), 0.f, pm({0, 0, 0, 0}));
+        drawCircle(d, a, w * 0.5f, col);
+        drawCircle(d, b, w * 0.5f, col);
+    }
+
+    void drawGlow(CCDrawNode* d, float x, float y, float w, float h, float r, ccColor3B color, float strength) {
+        auto& t = theme();
+        if (!t.glow || t.glowAmt <= 0) return;
+        float amt = t.glowAmt / 100.f * strength;
+        const int layers = 8;
+        for (int k = layers; k >= 1; k--) {
+            float e = k * (1.1f + 1.7f * amt);
+            float fall = 1.f - (k - 1.f) / layers;
+            GLubyte a = clampByte(255.f * amt * 0.085f * fall * fall + 2.f);
+            drawRound(d, x - e, y - e, w + 2.f * e, h + 2.f * e, r + e, {color.r, color.g, color.b, a});
+        }
     }
 }
 
@@ -177,13 +312,22 @@ CCDrawNode* roundRect(CCSize size, float radius, ccColor4B fill, float borderWid
     return d;
 }
 
+CCNode* glow(CCSize size, float radius, ccColor3B color, float strength) {
+    auto d = CCDrawNode::create();
+    drawGlow(d, 0.f, 0.f, size.width, size.height, radius, color, strength);
+    return d;
+}
+
 CCNode* panel(CCSize size, float radius) {
+    if (radius < 0.f) radius = rad(std::min(size.width, size.height), 30.f);
     auto root = CCNode::create();
     root->setContentSize(size);
     root->setAnchorPoint({0.f, 0.f});
     auto shadow = CCDrawNode::create();
     drawRound(shadow, -4.f, -8.f, size.width + 8.f, size.height + 8.f, radius + 6.f, {0, 0, 0, 70});
     root->addChild(shadow);
+    auto a = kAccent();
+    root->addChild(glow(size, radius, {a.r, a.g, a.b}, 0.6f));
     root->addChild(roundRect(size, radius, kPanel(), 1.f, kLine()));
     return root;
 }
@@ -194,14 +338,22 @@ CCNode* buttonNode(std::string const& text, float w, float h, Style st, float pt
     root->setAnchorPoint({0.5f, 0.5f});
     ccColor4B fill = kSurface2();
     ccColor3B txt = kText();
-    ccColor4B border = {255, 255, 255, 20};
+    ccColor4B border = kLine();
+    float r = rad(h, h * 0.5f);
     switch (st) {
-        case Style::Primary: fill = kAccent(); border = {255, 255, 255, 40}; txt = {255, 255, 255}; break;
-        case Style::Danger: fill = kDanger(); border = {255, 255, 255, 40}; txt = {255, 255, 255}; break;
-        case Style::Ghost: fill = {255, 255, 255, 14}; break;
+        case Style::Primary:
+            fill = kAccent(); border = {255, 255, 255, 40}; txt = {255, 255, 255};
+            root->addChild(glow({w, h}, r, {fill.r, fill.g, fill.b}, 0.8f));
+            break;
+        case Style::Danger:
+            fill = kDanger(); border = {255, 255, 255, 40}; txt = {255, 255, 255};
+            break;
+        case Style::Ghost:
+            fill = {kText().r, kText().g, kText().b, 14};
+            break;
         default: break;
     }
-    root->addChild(roundRect({w, h}, h * 0.32f, fill, 1.f, border));
+    root->addChild(roundRect({w, h}, r, fill, 1.f, border));
     auto l = Label::create(text, pt, txt, 0.f, Align::Center, true);
     l->fitWidth(w - 12.f);
     l->setPosition({w / 2.f, h / 2.f});
@@ -213,9 +365,12 @@ CCNode* tabNode(std::string const& text, float w, float h, bool on, float pt) {
     auto root = CCNode::create();
     root->setContentSize({w, h});
     root->setAnchorPoint({0.5f, 0.5f});
-    root->addChild(roundRect({w, h}, h * 0.5f, on ? kAccent() : ccColor4B{255, 255, 255, 14}));
+    float r = rad(h, h * 0.5f);
+    auto a = kAccent();
+    if (on) root->addChild(glow({w, h}, r, {a.r, a.g, a.b}, 0.8f));
+    root->addChild(roundRect({w, h}, r, on ? a : ccColor4B{kText().r, kText().g, kText().b, 14}));
     auto l = Label::create(text, pt, on ? ccColor3B{255, 255, 255} : kSubtext(), 0.f, Align::Center, true);
-    l->fitWidth(w - 12.f);
+    l->fitWidth(w - 10.f);
     l->setPosition({w / 2.f, h / 2.f});
     root->addChild(l);
     return root;
@@ -229,10 +384,14 @@ CCNode* switchNode(bool on) {
     auto inner = CCNode::create();
     inner->setPosition({px, py});
     root->addChild(inner);
-    inner->addChild(roundRect({w, h}, h / 2.f, on ? kAccent() : ccColor4B{70, 76, 98, 255}));
+    float r = rad(h, h * 0.5f);
+    auto a = kAccent();
+    if (on) inner->addChild(glow({w, h}, r, {a.r, a.g, a.b}, 0.6f));
+    inner->addChild(roundRect({w, h}, r, on ? a : mixc(theme().text, theme().panel, 0.72f)));
     auto knob = CCDrawNode::create();
     float x = on ? w - h / 2.f : h / 2.f;
-    knob->drawDot({x, h / 2.f}, h / 2.f - 3.f, pm({255, 255, 255, 255}));
+    drawCircle(knob, {x, h / 2.f + 0.5f}, h / 2.f - 2.5f, {0, 0, 0, 50});
+    drawCircle(knob, {x, h / 2.f}, h / 2.f - 3.f, {255, 255, 255, 255});
     inner->addChild(knob);
     return root;
 }
@@ -244,10 +403,11 @@ CCNode* closeIcon(float size) {
     root->setAnchorPoint({0.5f, 0.5f});
     auto d = CCDrawNode::create();
     float c = size / 2.f + p;
-    d->drawDot({c, c}, size / 2.f, pm({255, 255, 255, 22}));
-    float a = size * 0.30f;
-    d->drawSegment({c - a, c - a}, {c + a, c + a}, 1.3f, pm({238, 241, 248, 255}));
-    d->drawSegment({c - a, c + a}, {c + a, c - a}, 1.3f, pm({238, 241, 248, 255}));
+    drawCircle(d, {c, c}, size / 2.f, {kText().r, kText().g, kText().b, 26});
+    float a = size * 0.26f;
+    ccColor4B col = {kText().r, kText().g, kText().b, 255};
+    drawLine(d, {c - a, c - a}, {c + a, c + a}, 1.8f, col);
+    drawLine(d, {c - a, c + a}, {c + a, c - a}, 1.8f, col);
     root->addChild(d);
     return root;
 }
@@ -258,11 +418,12 @@ CCNode* arrowIcon(bool left, float size) {
     root->setContentSize({size + p * 2.f, size + p * 2.f});
     root->setAnchorPoint({0.5f, 0.5f});
     auto d = CCDrawNode::create();
-    float c = size / 2.f + p, a = size * 0.14f, b = size * 0.24f;
+    float c = size / 2.f + p, a = size * 0.12f, b = size * 0.22f;
     float s = left ? 1.f : -1.f;
-    d->drawDot({c, c}, size / 2.f, pm({255, 255, 255, 22}));
-    d->drawSegment({c - s * a, c}, {c + s * a, c + b}, 1.3f, pm({238, 241, 248, 255}));
-    d->drawSegment({c - s * a, c}, {c + s * a, c - b}, 1.3f, pm({238, 241, 248, 255}));
+    drawCircle(d, {c, c}, size / 2.f, {kText().r, kText().g, kText().b, 26});
+    ccColor4B col = {kText().r, kText().g, kText().b, 255};
+    drawLine(d, {c - s * a, c}, {c + s * a, c + b}, 1.8f, col);
+    drawLine(d, {c - s * a, c}, {c + s * a, c - b}, 1.8f, col);
     root->addChild(d);
     return root;
 }
@@ -272,25 +433,53 @@ CCNode* ballIcon(float r) {
     root->setContentSize({r * 2.f, r * 2.f});
     root->setAnchorPoint({0.5f, 0.5f});
     auto d = CCDrawNode::create();
-    d->drawDot({r, r - 2.f}, r + 1.f, pm({0, 0, 0, 80}));
-    d->drawDot({r, r}, r, pm(kAccent()));
-    d->drawDot({r, r}, r - 1.5f, pm({120, 140, 255, 255}));
+    auto a = kAccent();
+    // cahaya lembut (lingkaran berlapis)
+    if (theme().glow && theme().glowAmt > 0) {
+        float amt = theme().glowAmt / 100.f;
+        for (int k = 8; k >= 1; k--) {
+            float fall = 1.f - (k - 1.f) / 8.f;
+            drawCircle(d, {r, r}, r + k * (1.2f + 1.6f * amt), {a.r, a.g, a.b, clampByte(255.f * amt * 0.085f * fall * fall + 2.f)});
+        }
+    }
+    drawCircle(d, {r, r - 2.f}, r + 0.5f, {0, 0, 0, 90});
+    drawCircle(d, {r, r}, r, {a.r, a.g, a.b, 255});
+    auto hi = mixc({a.r, a.g, a.b}, {255, 255, 255}, 0.28f);
+    drawCircle(d, {r, r + 1.5f}, r - 2.5f, hi);
+    drawCircle(d, {r, r}, r - 4.5f, {a.r, a.g, a.b, 255});
     // ikon gambar: bingkai, gunung, matahari
-    float w = r * 1.0f, h = r * 0.78f, x = r - w / 2.f, y = r - h / 2.f;
-    drawRound(d, x, y, w, h, 3.f, {255, 255, 255, 0}, 1.4f, {255, 255, 255, 255});
-    CCPoint mt[3] = {{x + w * 0.14f, y + h * 0.18f}, {x + w * 0.42f, y + h * 0.62f}, {x + w * 0.62f, y + h * 0.18f}};
-    d->drawPolygon(mt, 3, pm({255, 255, 255, 255}), 0.f, pm({0, 0, 0, 0}));
-    CCPoint mt2[3] = {{x + w * 0.5f, y + h * 0.18f}, {x + w * 0.72f, y + h * 0.48f}, {x + w * 0.88f, y + h * 0.18f}};
-    d->drawPolygon(mt2, 3, pm({255, 255, 255, 255}), 0.f, pm({0, 0, 0, 0}));
-    d->drawDot({x + w * 0.74f, y + h * 0.76f}, 2.2f, pm({255, 255, 255, 255}));
+    float w = r * 1.05f, h = r * 0.8f, x = r - w / 2.f, y = r - h / 2.f;
+    drawRound(d, x, y, w, h, 3.5f, {255, 255, 255, 255});
+    drawRound(d, x + 2.f, y + 2.f, w - 4.f, h - 4.f, 2.f, {a.r, a.g, a.b, 255});
+    CCPoint m1[3] = {{x + w * 0.12f, y + h * 0.2f}, {x + w * 0.42f, y + h * 0.66f}, {x + w * 0.66f, y + h * 0.2f}};
+    d->drawPolygon(m1, 3, pm({255, 255, 255, 255}), 0.f, pm({0, 0, 0, 0}));
+    CCPoint m2[3] = {{x + w * 0.5f, y + h * 0.2f}, {x + w * 0.74f, y + h * 0.5f}, {x + w * 0.9f, y + h * 0.2f}};
+    d->drawPolygon(m2, 3, pm({255, 255, 255, 255}), 0.f, pm({0, 0, 0, 0}));
+    drawCircle(d, {x + w * 0.74f, y + h * 0.76f}, 2.4f, {255, 255, 255, 255});
     root->addChild(d);
     return root;
 }
 
-CCMenuItemSpriteExtra* makeItem(CCNode* spr, CCObject* target, SEL_MenuHandler cb, float bounce) {
+CCMenuItemSpriteExtra* makeItem(CCNode* spr, CCObject* target, SEL_MenuHandler cb) {
     auto item = CCMenuItemSpriteExtra::create(spr, target, cb);
-    if (item) item->m_scaleMultiplier = bounce;
+    if (!item) return item;
+    auto& t = theme();
+    item->m_animationEnabled = t.anim;
+    item->m_scaleMultiplier = 1.04f + 0.20f * (t.bounce / 100.f);
     return item;
+}
+
+void popIn(CCNode* node, float from) {
+    auto& t = theme();
+    if (!node) return;
+    if (!t.anim) { node->setScale(1.f); return; }
+    float b = t.bounce / 100.f;
+    node->stopAllActions();
+    node->setScale(from > 0.f ? from : 0.72f + 0.12f * (1.f - b));
+    CCActionInterval* a = CCScaleTo::create(0.55f, 1.f);
+    if (b > 0.02f) a = CCEaseElasticOut::create(a, 0.62f - 0.34f * b);   // makin besar bounce, makin membal
+    else a = CCEaseOut::create(a, 2.f);
+    node->runAction(a);
 }
 
 // ===================== HudText =====================
@@ -323,7 +512,8 @@ void HudText::setText(std::string const& text) {
     CCSize size = {ls.width + 22.f, std::max(24.f, ls.height + 12.f)};
     this->setContentSize(size);
     m_bg->clear();
-    drawRound(m_bg, 0.f, 0.f, size.width, size.height, std::min(12.f, size.height / 2.f), {14, 16, 24, 215}, 1.f, kLine());
+    auto p = kPanel();
+    drawRound(m_bg, 0.f, 0.f, size.width, size.height, rad(size.height, size.height * 0.5f), {p.r, p.g, p.b, (GLubyte)std::min(235, (int)p.a)}, 1.f, kLine());
     m_label->setPosition({size.width / 2.f, size.height / 2.f});
 }
 
@@ -351,15 +541,22 @@ bool Slider::initSlider(float width, int touchPriority) {
     return true;
 }
 
+void Slider::setFill(ccColor4B c) {
+    m_fill = c;
+    m_customFill = true;
+    this->redraw();
+}
+
 void Slider::redraw() {
     m_draw->clear();
     const float pad = 10.f, th = 6.f, cy = m_height / 2.f;
     float x0 = pad, x1 = m_width - pad, kx = x0 + (x1 - x0) * m_value;
-    drawRound(m_draw, x0 - 3.f, cy - th / 2.f, (x1 - x0) + 6.f, th, th / 2.f, {70, 76, 98, 255});
-    if (kx > x0) drawRound(m_draw, x0 - 3.f, cy - th / 2.f, (kx - x0) + 3.f, th, th / 2.f, kAccent());
-    m_draw->drawDot({kx, cy}, 9.f, pm({0, 0, 0, 60}));
-    m_draw->drawDot({kx, cy}, 8.f, pm({255, 255, 255, 255}));
-    m_draw->drawDot({kx, cy}, 3.2f, pm(kAccent()));
+    auto fill = m_customFill ? m_fill : kAccent();
+    drawRound(m_draw, x0 - 3.f, cy - th / 2.f, (x1 - x0) + 6.f, th, th / 2.f, mixc(theme().text, theme().panel, 0.78f));
+    if (kx > x0) drawRound(m_draw, x0 - 3.f, cy - th / 2.f, (kx - x0) + 3.f, th, th / 2.f, fill);
+    drawCircle(m_draw, {kx, cy - 0.5f}, 9.f, {0, 0, 0, 70});
+    drawCircle(m_draw, {kx, cy}, 8.f, {255, 255, 255, 255});
+    drawCircle(m_draw, {kx, cy}, 3.4f, fill);
 }
 
 void Slider::setValue(float v) {
@@ -391,7 +588,12 @@ void Slider::ccTouchMoved(CCTouch* t, CCEvent*) {
     this->apply(this->convertToNodeSpace(t->getLocation()).x);
 }
 
-void Slider::ccTouchEnded(CCTouch*, CCEvent*) { m_drag = false; }
+void Slider::ccTouchEnded(CCTouch*, CCEvent*) {
+    bool was = m_drag;
+    m_drag = false;
+    if (was && onRelease) onRelease();
+}
+
 void Slider::ccTouchCancelled(CCTouch*, CCEvent*) { m_drag = false; }
 
 // ===================== Toast =====================
@@ -415,7 +617,7 @@ bool Toast::initToast(std::string const& text, float seconds, bool spinner) {
     this->setContentSize(size);
     this->ignoreAnchorPointForPosition(false);
     this->setAnchorPoint({0.5f, 0.5f});
-    this->addChild(panel(size, size.height * 0.5f));
+    this->addChild(panel(size, rad(size.height, size.height * 0.5f)));
     label->setPosition({pad + sp + ls.width / 2.f, size.height / 2.f});
     this->addChild(label);
     if (spinner) {
@@ -423,7 +625,7 @@ bool Toast::initToast(std::string const& text, float seconds, bool spinner) {
         for (int i = 0; i < 8; i++) {
             float a = i * 3.14159265f / 4.f;
             float al = 0.15f + 0.85f * (i / 7.f);
-            d->drawDot({std::cos(a) * 6.5f, std::sin(a) * 6.5f}, 1.7f, pm({238, 241, 248, (GLubyte)(255 * al)}));
+            drawCircle(d, {std::cos(a) * 6.5f, std::sin(a) * 6.5f}, 1.8f, {kText().r, kText().g, kText().b, clampByte(255 * al)});
         }
         d->setPosition({pad + 6.f, size.height / 2.f});
         d->runAction(CCRepeatForever::create(CCRotateBy::create(0.9f, -360.f)));
@@ -438,7 +640,9 @@ void Toast::show() {
     this->setPosition({win.width / 2.f, win.height + 40.f});
     this->setZOrder(100700);
     if (!this->getParent()) OverlayManager::get()->addChild(this);
-    this->runAction(CCEaseOut::create(CCMoveTo::create(0.25f, {win.width / 2.f, y}), 2.f));
+    auto move = CCMoveTo::create(0.4f, {win.width / 2.f, y});
+    if (theme().anim && theme().bounce > 0) this->runAction(CCEaseBackOut::create(move));
+    else this->runAction(CCEaseOut::create(move, 2.f));
     if (m_seconds > 0.f) this->scheduleOnce(schedule_selector(Toast::onTimeout), m_seconds);
 }
 

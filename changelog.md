@@ -1,4 +1,8 @@
 # v1.4.1
+- New Settings tab: choose the menu colors (RGB sliders or a hex code), roundness 1-100, glow effect and bouncy/smooth animations. Everything is saved
+- Fixed the GUI: circles, arrows, the close button and the floating ball were drawn as squares, and pill shapes had cut-off edges
+- Floating ball: new look, glows and bounces when pressed
+- Remove background: much better at small gaps (between hair strands, around arms and fingers); colors now decide in the areas the AI is unsure about
 - New GUI: the whole menu (tabs, sliders, switches, buttons, crop, brush, edit mode, popups, notifications and the floating ball) has its own look instead of the Geometry Dash style
 - Text is drawn from TTF fonts bundled with the mod, so Español, Português and Русский show every letter correctly (the old bitmap font was garbled on some devices)
 - Menu font setting: Carlito (looks like Corbel) or Narrow (looks like Arial Narrow). Put a file named font.ttf in the mod save folder to use your own font

@@ -6,11 +6,26 @@ using namespace geode::prelude;
 
 class OverlayPopup : public Popup {
 protected:
-    static constexpr int kTabs = 4;
+    static constexpr int kTabs = 5;
     CCNode* m_pages[kTabs] = {};
     std::vector<CCMenuItem*> m_pageItems[kTabs];
     CCMenuItemToggler* m_tabs[kTabs] = {};
     int m_tab = 0;
+    // tab Settings
+    int m_sub = 0, m_target = 0;
+    bool m_replayAnim = false;
+    CCNode* m_subPages[3] = {};
+    std::vector<CCMenuItem*> m_subItems[3];
+    CCMenuItemToggler* m_subChips[3] = {};
+    CCMenuItemToggler* m_targetChips[3] = {};
+    ui::Slider* m_rgb[3] = {};
+    ui::Label* m_rgbVal[3] = {};
+    ui::Slider* m_setSliders[4] = {};
+    ui::Label* m_setVals[4] = {};
+    TextInput* m_hexInput = nullptr;
+    CCNode* m_swatch = nullptr;
+    CCMenuItemToggler* m_glowToggle = nullptr;
+    CCMenuItemToggler* m_animToggle = nullptr;
     ui::Label* m_fileLabel = nullptr;
     ui::Label* m_statusLabel = nullptr;
     ui::Label* m_layerLabel = nullptr;
@@ -30,6 +45,23 @@ protected:
     CCMenuItemToggler* addToggle(int page, std::string const& text, SEL_MenuHandler cb, float x, float y, float maxW = 118.f);
     CCMenuItem* addButton(int page, std::string const& text, ui::Style style, SEL_MenuHandler cb, float x, float y, float w = 108.f, float h = 28.f);
     void switchTab(int t);
+    void buildSettings();
+    CCMenuItem* addSubButton(int sub, std::string const& text, ui::Style style, SEL_MenuHandler cb, float x, float y, float w, float h);
+    CCMenuItemToggler* addSubToggle(int sub, std::string const& text, SEL_MenuHandler cb, float x, float y, float maxW);
+    void addSetRow(int sub, int idx, char const* name, float y);
+    void applySetting(int idx, float t);
+    void applyChannel(int ch, float t);
+    void syncColor(bool setHex);
+    void refreshSub();
+    void scheduleRebuild();
+    void doRebuild(float);
+    void onSub(CCObject*);
+    void onTarget(CCObject*);
+    void onHexApply(CCObject*);
+    void onResetTheme(CCObject*);
+    void onGlowToggle(CCObject*);
+    void onAnimToggle(CCObject*);
+    void onPreviewAnim(CCObject*);
     void syncUI();
     void onTab(CCObject*);
     void applySlider(int idx, float t);

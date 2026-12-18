@@ -8,6 +8,8 @@
 
 static OverlayPopup* s_current = nullptr;
 static int s_lastTab = 0;
+static int s_lastSub = 0;
+static bool s_skipAnim = false;
 
 namespace {
     // idx: 0 ukuran, 1 putar, 2 x, 3 y, 4 transparan, 5 transparansi bg
@@ -81,6 +83,8 @@ OverlayPopup::~OverlayPopup() {
 bool OverlayPopup::init() {
     const float W = 400.f, H = 304.f;
     if (!Popup::init(W, H)) return false;
+    m_noElasticity = true;   // animasi muncul diatur oleh tema (ui::popIn)
+    m_sub = s_lastSub;
     // tampilan GD bawaan disembunyikan; seluruh GUI digambar oleh komponen ui::
     m_bgSprite->setVisible(false);
     m_closeBtn->setVisible(false);
@@ -90,7 +94,7 @@ bool OverlayPopup::init() {
     auto size = m_mainLayer->getContentSize();
 
     m_mainLayer->addChild(ui::panel(size), -10);
-    auto card = ui::roundRect({W - 24.f, 182.f}, 12.f, {255, 255, 255, 9}, 1.f, ui::kLine());
+    auto card = ui::roundRect({W - 24.f, 182.f}, ui::rad(182.f, 22.f), {255, 255, 255, 9}, 1.f, ui::kLine());
     card->setPosition({12.f, 8.f});
     m_mainLayer->addChild(card, -9);
 
@@ -107,12 +111,12 @@ bool OverlayPopup::init() {
     m_buttonMenu->addChild(closeBtn);
 
     // ---- tab ----
-    char const* tabNames[kTabs] = {"Image", "Adjust", "Display", "Info"};
+    char const* tabNames[kTabs] = {"Image", "Adjust", "Display", "Settings", "Info"};
     for (int i = 0; i < kTabs; i++) {
         auto txt = lang::tr(tabNames[i]);
-        m_tabs[i] = CCMenuItemToggler::create(ui::tabNode(txt, 88.f, 26.f, false), ui::tabNode(txt, 88.f, 26.f, true), this, menu_selector(OverlayPopup::onTab));
+        m_tabs[i] = CCMenuItemToggler::create(ui::tabNode(txt, 70.f, 26.f, false, 11.f), ui::tabNode(txt, 70.f, 26.f, true, 11.f), this, menu_selector(OverlayPopup::onTab));
         m_tabs[i]->setTag(i);
-        m_tabs[i]->setPosition({size.width / 2.f + (i - 1.5f) * 94.f, H - 59.f});
+        m_tabs[i]->setPosition({size.width / 2.f + (i - 2.f) * 76.f, H - 59.f});
         m_buttonMenu->addChild(m_tabs[i]);
         m_pages[i] = CCNode::create();
         m_mainLayer->addChild(m_pages[i]);
@@ -170,7 +174,10 @@ bool OverlayPopup::init() {
     this->addButton(2, lang::tr("Layer up"), ui::Style::Secondary, menu_selector(OverlayPopup::onLayerUp), 118.f, 48.f, 160.f, 28.f);
     this->addButton(2, lang::tr("Layer down"), ui::Style::Secondary, menu_selector(OverlayPopup::onLayerDown), 282.f, 48.f, 160.f, 28.f);
 
-    // ===== Tab 3: Info =====
+    // ===== Tab 3: Settings =====
+    this->buildSettings();
+
+    // ===== Tab 4: Info =====
     auto info = ui::Label::create(lang::tr("All shortcuts can be changed in the mod settings.\nOpen menu: K key (PC) or the floating ball (phone).\nEdit Mode: F8, then drag with finger or mouse,\npinch or mouse wheel to resize.\nBrackets [ ] change the size by default."),
         11.f, ui::kText(), size.width - 48.f);
     info->setAnchorPoint({0.f, 1.f});
@@ -179,13 +186,13 @@ bool OverlayPopup::init() {
         float ih = info->getContentSize().height;
         if (ih > 84.f) info->setScale(84.f / ih);
     }
-    m_pages[3]->addChild(info);
+    m_pages[4]->addChild(info);
 
     auto langTitle = ui::Label::create(lang::tr("Language:"), 12.f, ui::kSubtext(), 0.f, ui::Align::Left, true);
     langTitle->setAnchorPoint({0.f, 0.5f});
     langTitle->setPosition({24.f, 90.f});
     langTitle->fitWidth(200.f);
-    m_pages[3]->addChild(langTitle);
+    m_pages[4]->addChild(langTitle);
 
     char const* langLabels[5] = {"English", "Indonesia", "Español", "Português", "Русский"};
     float lx[5] = {76.f, 200.f, 324.f, 138.f, 262.f};
@@ -197,7 +204,7 @@ bool OverlayPopup::init() {
         btn->setTag(i);
         btn->setPosition({lx[i], lyPos[i]});
         m_buttonMenu->addChild(btn);
-        m_pageItems[3].push_back(btn);
+        m_pageItems[4].push_back(btn);
     }
 
     mgr->addKeyUser(1);
@@ -206,6 +213,8 @@ bool OverlayPopup::init() {
 
     this->syncUI();
     this->switchTab(s_lastTab);
+    if (!s_skipAnim) ui::popIn(m_mainLayer);
+    s_skipAnim = false;
     return true;
 }
 
@@ -252,6 +261,278 @@ CCMenuItem* OverlayPopup::addButton(int page, std::string const& text, ui::Style
     return btn;
 }
 
+namespace {
+    ccColor3B& targetColor(int t) {
+        auto& th = ui::theme();
+        return t == 0 ? th.accent : t == 1 ? th.panel : th.text;
+    }
+    // idx: 0 kebulatan, 1 opasitas panel, 2 kekuatan glow, 3 bounciness
+    struct SetRange { float lo, hi; char const* suffix; };
+    constexpr SetRange SR[4] = { {1.f, 100.f, ""}, {40.f, 100.f, "%"}, {0.f, 100.f, "%"}, {0.f, 100.f, "%"} };
+    int getSetting(int i) {
+        auto& t = ui::theme();
+        return i == 0 ? t.round : i == 1 ? t.panelAlpha : i == 2 ? t.glowAmt : t.bounce;
+    }
+    void putSetting(int i, int v) {
+        auto& t = ui::theme();
+        if (i == 0) t.round = v; else if (i == 1) t.panelAlpha = v; else if (i == 2) t.glowAmt = v; else t.bounce = v;
+    }
+}
+
+void OverlayPopup::scheduleRebuild() {
+    ui::saveTheme();
+    this->scheduleOnce(schedule_selector(OverlayPopup::doRebuild), 0.f);
+}
+
+void OverlayPopup::doRebuild(float) {
+    s_skipAnim = !m_replayAnim;
+    FloatingBall::restyle();
+    OverlayPopup::reopenIfOpen();
+}
+
+CCMenuItem* OverlayPopup::addSubButton(int sub, std::string const& text, ui::Style style, SEL_MenuHandler cb, float x, float y, float w, float h) {
+    auto btn = ui::makeItem(ui::buttonNode(text, w, h, style, 12.f), this, cb);
+    btn->setPosition({x, y});
+    m_buttonMenu->addChild(btn);
+    m_subItems[sub].push_back(btn);
+    return btn;
+}
+
+CCMenuItemToggler* OverlayPopup::addSubToggle(int sub, std::string const& text, SEL_MenuHandler cb, float x, float y, float maxW) {
+    auto t = CCMenuItemToggler::create(ui::switchNode(false), ui::switchNode(true), this, cb);
+    t->setPosition({x + 26.f, y});
+    m_buttonMenu->addChild(t);
+    m_subItems[sub].push_back(t);
+    auto l = ui::Label::create(text, 12.f, ui::kText());
+    l->setAnchorPoint({0.f, 0.5f});
+    l->setPosition({x + 60.f, y});
+    l->fitWidth(maxW);
+    m_subPages[sub]->addChild(l);
+    return t;
+}
+
+void OverlayPopup::addSetRow(int sub, int idx, char const* name, float y) {
+    auto size = m_mainLayer->getContentSize();
+    auto label = ui::Label::create(lang::tr(name), 12.f, ui::kText());
+    label->setAnchorPoint({0.f, 0.5f});
+    label->setPosition({24.f, y});
+    label->fitWidth(104.f);
+    m_subPages[sub]->addChild(label);
+
+    auto slider = ui::Slider::create(170.f, m_buttonMenu->getTouchPriority());
+    slider->setPosition({236.f, y});
+    slider->onChange = [this, idx](float t) { this->applySetting(idx, t); };
+    slider->onRelease = [this]() { this->scheduleRebuild(); };
+    float cur = (getSetting(idx) - SR[idx].lo) / (SR[idx].hi - SR[idx].lo);
+    slider->setValue(cur);
+    m_subPages[sub]->addChild(slider);
+    m_setSliders[idx] = slider;
+
+    auto val = ui::Label::create(fmt::format("{}{}", getSetting(idx), SR[idx].suffix), 11.5f, ui::kText(), 0.f, ui::Align::Right, true);
+    val->setAnchorPoint({1.f, 0.5f});
+    val->setPosition({size.width - 24.f, y});
+    val->fitWidth(52.f);
+    m_subPages[sub]->addChild(val);
+    m_setVals[idx] = val;
+}
+
+void OverlayPopup::applySetting(int idx, float t) {
+    int v = (int)std::lround(SR[idx].lo + t * (SR[idx].hi - SR[idx].lo));
+    putSetting(idx, v);
+    m_setVals[idx]->setString(fmt::format("{}{}", v, SR[idx].suffix).c_str());
+}
+
+void OverlayPopup::buildSettings() {
+    auto size = m_mainLayer->getContentSize();
+    auto& th = ui::theme();
+
+    // chip sub-tab + tombol reset tema
+    char const* subNames[3] = {"Color", "Shape", "Effects"};
+    for (int i = 0; i < 3; i++) {
+        auto txt = lang::tr(subNames[i]);
+        auto chip = CCMenuItemToggler::create(ui::tabNode(txt, 72.f, 22.f, false, 11.f), ui::tabNode(txt, 72.f, 22.f, true, 11.f), this, menu_selector(OverlayPopup::onSub));
+        chip->setTag(i);
+        chip->setPosition({24.f + 36.f + i * 78.f, 174.f});
+        m_buttonMenu->addChild(chip);
+        m_pageItems[3].push_back(chip);
+        m_subChips[i] = chip;
+        m_subPages[i] = CCNode::create();
+        m_pages[3]->addChild(m_subPages[i]);
+    }
+    this->addButton(3, lang::tr("Reset theme"), ui::Style::Danger, menu_selector(OverlayPopup::onResetTheme), size.width - 24.f - 54.f, 174.f, 108.f, 22.f);
+
+    // ===== sub 0: warna =====
+    char const* targets[3] = {"Accent", "Panel", "Text"};
+    for (int i = 0; i < 3; i++) {
+        auto txt = lang::tr(targets[i]);
+        auto chip = CCMenuItemToggler::create(ui::tabNode(txt, 100.f, 22.f, false, 11.f), ui::tabNode(txt, 100.f, 22.f, true, 11.f), this, menu_selector(OverlayPopup::onTarget));
+        chip->setTag(i);
+        chip->setPosition({size.width / 2.f + (i - 1) * 108.f, 148.f});
+        m_buttonMenu->addChild(chip);
+        m_subItems[0].push_back(chip);
+        m_targetChips[i] = chip;
+    }
+    char const* chNames[3] = {"Red", "Green", "Blue"};
+    ccColor4B chColors[3] = {{235, 80, 80, 255}, {70, 200, 110, 255}, {90, 140, 255, 255}};
+    for (int c = 0; c < 3; c++) {
+        float y = 122.f - c * 24.f;
+        auto label = ui::Label::create(lang::tr(chNames[c]), 12.f, ui::kText());
+        label->setAnchorPoint({0.f, 0.5f});
+        label->setPosition({24.f, y});
+        label->fitWidth(80.f);
+        m_subPages[0]->addChild(label);
+        auto slider = ui::Slider::create(190.f, m_buttonMenu->getTouchPriority());
+        slider->setFill(chColors[c]);
+        slider->setPosition({216.f, y});
+        slider->onChange = [this, c](float t) { this->applyChannel(c, t); };
+        slider->onRelease = [this]() { this->scheduleRebuild(); };
+        m_subPages[0]->addChild(slider);
+        m_rgb[c] = slider;
+        auto val = ui::Label::create("0", 11.5f, ui::kText(), 0.f, ui::Align::Right, true);
+        val->setAnchorPoint({1.f, 0.5f});
+        val->setPosition({size.width - 24.f, y});
+        m_subPages[0]->addChild(val);
+        m_rgbVal[c] = val;
+    }
+    auto hexLabel = ui::Label::create(lang::tr("Hex code"), 12.f, ui::kText());
+    hexLabel->setAnchorPoint({0.f, 0.5f});
+    hexLabel->setPosition({24.f, 42.f});
+    hexLabel->fitWidth(78.f);
+    m_subPages[0]->addChild(hexLabel);
+    auto hexBg = ui::roundRect({108.f, 26.f}, ui::rad(26.f, 13.f), ui::kSurface(), 1.f, ui::kLine());
+    hexBg->setPosition({106.f, 29.f});
+    m_subPages[0]->addChild(hexBg);
+    m_hexInput = TextInput::create(100.f, "#RRGGBB", "chatFont.fnt");
+    m_hexInput->setFilter("0123456789abcdefABCDEF#");
+    m_hexInput->setMaxCharCount(7);
+    m_hexInput->setScale(0.8f);
+    m_hexInput->getBGSprite()->setVisible(false);
+    m_hexInput->setPosition({160.f, 42.f});
+    m_hexInput->setCallback([this](std::string const& s) {
+        ccColor3B c;
+        if (ui::parseHex(s, c)) {
+            targetColor(m_target) = c;
+            this->syncColor(false);
+        }
+    });
+    m_subPages[0]->addChild(m_hexInput);
+    this->addSubButton(0, lang::tr("Apply"), ui::Style::Primary, menu_selector(OverlayPopup::onHexApply), 268.f, 42.f, 74.f, 26.f);
+    m_swatch = CCNode::create();
+    m_swatch->setPosition({size.width - 24.f - 48.f, 29.f});
+    m_subPages[0]->addChild(m_swatch);
+
+    // ===== sub 1: bentuk =====
+    this->addSetRow(1, 0, "Roundness", 138.f);
+    this->addSetRow(1, 1, "Panel opacity", 108.f);
+    {
+        auto lbl = ui::Label::create(lang::tr("Preview"), 11.f, ui::kSubtext());
+        lbl->setAnchorPoint({0.f, 0.5f});
+        lbl->setPosition({24.f, 70.f});
+        m_subPages[1]->addChild(lbl);
+        auto b1 = ui::buttonNode(lang::tr("Apply"), 96.f, 28.f, ui::Style::Primary);
+        b1->setPosition({136.f, 44.f});
+        m_subPages[1]->addChild(b1);
+        auto b2 = ui::buttonNode(lang::tr("Cancel"), 96.f, 28.f, ui::Style::Secondary);
+        b2->setPosition({244.f, 44.f});
+        m_subPages[1]->addChild(b2);
+        auto sw = ui::switchNode(true);
+        sw->setPosition({328.f, 44.f});
+        m_subPages[1]->addChild(sw);
+    }
+
+    // ===== sub 2: efek =====
+    m_glowToggle = this->addSubToggle(2, lang::tr("Glow"), menu_selector(OverlayPopup::onGlowToggle), 24.f, 146.f, 250.f);
+    this->addSetRow(2, 2, "Glow strength", 120.f);
+    m_animToggle = this->addSubToggle(2, lang::tr("Animations"), menu_selector(OverlayPopup::onAnimToggle), 24.f, 92.f, 250.f);
+    this->addSetRow(2, 3, "Bounciness", 64.f);
+    this->addSubButton(2, lang::tr("Preview animation"), ui::Style::Secondary, menu_selector(OverlayPopup::onPreviewAnim), size.width / 2.f, 28.f, 190.f, 26.f);
+    m_glowToggle->toggle(th.glow);
+    m_animToggle->toggle(th.anim);
+
+    this->syncColor(true);
+}
+
+void OverlayPopup::syncColor(bool setHex) {
+    auto c = targetColor(m_target);
+    int v[3] = {c.r, c.g, c.b};
+    for (int i = 0; i < 3; i++) {
+        m_rgb[i]->setValue(v[i] / 255.f);
+        m_rgbVal[i]->setString(fmt::format("{}", v[i]).c_str());
+        m_targetChips[i]->toggle(i == m_target);
+    }
+    m_swatch->removeAllChildren();
+    auto sw = ui::roundRect({48.f, 26.f}, ui::rad(26.f, 13.f), {c.r, c.g, c.b, 255}, 1.f, {255, 255, 255, 70});
+    sw->setPosition({0.f, -13.f});
+    m_swatch->addChild(sw);
+    if (setHex && m_hexInput) m_hexInput->setString(ui::toHex(c), false);
+}
+
+void OverlayPopup::applyChannel(int ch, float t) {
+    auto& c = targetColor(m_target);
+    GLubyte v = (GLubyte)std::clamp((int)std::lround(t * 255.f), 0, 255);
+    if (ch == 0) c.r = v; else if (ch == 1) c.g = v; else c.b = v;
+    m_rgbVal[ch]->setString(fmt::format("{}", v).c_str());
+    m_swatch->removeAllChildren();
+    auto sw = ui::roundRect({48.f, 26.f}, ui::rad(26.f, 13.f), {c.r, c.g, c.b, 255}, 1.f, {255, 255, 255, 70});
+    sw->setPosition({0.f, -13.f});
+    m_swatch->addChild(sw);
+    m_hexInput->setString(ui::toHex(c), false);
+}
+
+void OverlayPopup::onSub(CCObject* sender) {
+    m_sub = static_cast<CCNode*>(sender)->getTag();
+    s_lastSub = m_sub;
+    this->refreshSub();
+}
+
+void OverlayPopup::onTarget(CCObject* sender) {
+    m_target = static_cast<CCNode*>(sender)->getTag();
+    this->syncColor(true);
+}
+
+void OverlayPopup::onHexApply(CCObject*) {
+    ccColor3B c;
+    if (!ui::parseHex(std::string(m_hexInput->getString()), c)) {
+        ui::Toast::create(lang::tr("Invalid color code"), 2.f)->show();
+        return;
+    }
+    targetColor(m_target) = c;
+    this->scheduleRebuild();
+}
+
+void OverlayPopup::onResetTheme(CCObject*) {
+    ui::resetTheme();
+    this->scheduleRebuild();
+}
+
+void OverlayPopup::onGlowToggle(CCObject* sender) {
+    ui::theme().glow = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+    this->scheduleRebuild();
+}
+
+void OverlayPopup::onAnimToggle(CCObject* sender) {
+    ui::theme().anim = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+    this->scheduleRebuild();
+}
+
+void OverlayPopup::onPreviewAnim(CCObject*) {
+    m_replayAnim = true;
+    this->scheduleRebuild();
+}
+
+void OverlayPopup::refreshSub() {
+    for (int i = 0; i < 3; i++) {
+        bool on = (m_tab == 3 && m_sub == i);
+        if (m_subPages[i]) m_subPages[i]->setVisible(on);
+        for (auto item : m_subItems[i]) {
+            item->setVisible(on);
+            item->setEnabled(on);
+        }
+        if (m_subChips[i]) m_subChips[i]->toggle(m_sub == i);
+    }
+    if (m_hexInput) m_hexInput->setEnabled(m_tab == 3 && m_sub == 0);
+}
+
 void OverlayPopup::switchTab(int t) {
     m_tab = t;
     s_lastTab = t;
@@ -264,6 +545,7 @@ void OverlayPopup::switchTab(int t) {
         }
         m_tabs[p]->toggle(on);
     }
+    this->refreshSub();
 }
 
 void OverlayPopup::onTab(CCObject* sender) {

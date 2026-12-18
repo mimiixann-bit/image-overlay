@@ -39,7 +39,7 @@ bool BrushLayer::init() {
     // tombol: jarak menyesuaikan lebar layar
     float sp = std::min(92.f, (win.width - 24.f) / 6.f);
     float bw = sp - 6.f;
-    auto bar = ui::roundRect({sp * 6.f + 10.f, 44.f}, 22.f, {14, 16, 24, 225}, 1.f, ui::kLine());
+    auto bar = ui::roundRect({sp * 6.f + 10.f, 44.f}, ui::rad(44.f, 22.f), {14, 16, 24, 225}, 1.f, ui::kLine());
     bar->setPosition({win.width / 2.f - sp * 3.f - 5.f, 4.f});
     this->addChild(bar, -1);
 

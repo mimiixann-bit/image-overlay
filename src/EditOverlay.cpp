@@ -32,7 +32,7 @@ bool EditOverlay::init() {
     this->addChild(m_status);
 
     float sp = std::min(120.f, (win.width - 24.f) / 3.f);
-    auto bar = ui::roundRect({sp * 3.f + 10.f, 44.f}, 22.f, {14, 16, 24, 225}, 1.f, ui::kLine());
+    auto bar = ui::roundRect({sp * 3.f + 10.f, 44.f}, ui::rad(44.f, 22.f), {14, 16, 24, 225}, 1.f, ui::kLine());
     bar->setPosition({win.width / 2.f - sp * 1.5f - 5.f, 4.f});
     this->addChild(bar, -1);
 
