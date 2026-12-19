@@ -64,7 +64,7 @@ Deno.serve(async (request: Request) => {
     }
 
     const contentType = imageResponse.headers.get("Content-Type");
-    if (!["image/jpeg", "image/png", "image/webp"].includes(contentType ?? "")) {
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(contentType ?? "")) {
       return errorResponse("Community image has an unsupported file type.", 415);
     }
 

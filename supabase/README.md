@@ -4,24 +4,26 @@ Setelah pemilik mod menyiapkan backend satu kali, pemain menggunakan UI **Galler
 
 ## Setup pemilik (satu kali)
 
-1. Buat project Supabase di akun pemilik dan simpan password database.
+1. Buat project Supabase di akun pemilik.
 2. Salin **Project Ref** dari URL project.
-3. Install Supabase CLI. Jalankan script setup dari folder repository:
+3. Install Supabase CLI dan jalankan `supabase login` sekali. Jalankan script setup dari folder repository:
 
    ```powershell
    Set-Location D:\image-overlay
    .\scripts\setup_supabase.ps1 `
      -KeysJson "$env:USERPROFILE\Downloads\freellmapi-keys.json" `
-     -ProjectRef "YOUR_PROJECT_REF"
+     -ProjectRef "YOUR_PROJECT_REF" `
+     -ConfirmHostedChanges
    ```
 
-Script meminta Supabase CLI login, link ke project, menjalankan migration, memasukkan provider API keys yang ditemukan di file export sebagai Supabase secrets, lalu deploy fungsi AI dan galeri. Saat setup, file `.env` rahasia dibuat sementara di folder temp Windows dan dihapus setelah CLI selesai; key tidak disimpan dalam repo atau `.geode`. Kalau OpenRouter key tersedia dalam file export, script juga menyimpannya sebagai secret dan OpenRouter `openrouter/free` menjadi provider prioritas. FreeLLMAPI butuh endpoint aktif dan compatible API; domain saat ini tidak menyediakan endpoint API yang dapat diverifikasi.
+`-ConfirmHostedChanges` secara eksplisit mengizinkan operasi hosted non-interaktif; tanpa flag ini, Supabase CLI dapat meminta konfirmasi. Script link ke project, menjalankan migration remote, memasukkan provider API keys yang ditemukan di file export sebagai Supabase secrets, lalu deploy fungsi AI dan galeri. Saat setup, file `.env` rahasia dibuat sementara di folder temp Windows dan dihapus setelah CLI selesai; key tidak disimpan dalam repo atau `.geode`. Kalau OpenRouter key tersedia dalam file export, script juga menyimpannya sebagai secret dan OpenRouter `openrouter/free` menjadi provider prioritas. FreeLLMAPI butuh endpoint aktif dan compatible API; domain saat ini tidak menyediakan endpoint API yang dapat diverifikasi.
 
-Migration membuat bucket privat untuk JPEG, PNG, dan WebP hingga 10 MiB. Gambar terbit SFW dapat dibrowse tanpa login; upload memerlukan akun. Gambar NSFW hanya tersedia untuk pengguna login. AI chat dibatasi 8 permintaan/menit dan 60/hari per alamat jaringan.
+Migration membuat bucket privat untuk JPEG, PNG, WebP, dan GIF hingga 10 MiB. Gambar terbit SFW dapat dibrowse tanpa login; upload memerlukan akun. Di Gallery, **Browse** menampilkan thumbnail, tag, dan rating SFW/NSFW; gambar dapat difilter lalu dipilih untuk dimuat ke overlay. **Upload** meminta judul, rating, dan tag (preset atau tag khusus yang dipisahkan koma); setelah berhasil, gambar dipublikasikan dan daftar Browse diperbarui. Gambar NSFW hanya tersedia untuk pengguna login. AI chat dibatasi 8 permintaan/menit dan 60/hari per alamat jaringan.
 
 ## Autentikasi
 
 - Aktifkan Email provider dan tentukan kebijakan konfirmasi email di **Authentication → Providers**. Pemain bisa mendaftar dan masuk di dalam tab Gallery.
+- Jika login melaporkan email belum dikonfirmasi, konfirmasi lewat tautan email atau nonaktifkan konfirmasi email pada provider Email. Untuk akun yang sudah terdaftar, gunakan **Sign in**, bukan **Sign up**; pesan kegagalan dari Supabase sekarang ditampilkan agar masalah seperti ini tidak tertutup pesan umum.
 - Untuk Discord, aktifkan provider Discord dan daftarkan OAuth client di Discord Developer Portal. Atur callback Supabase yang ditampilkan pada halaman provider. Aplikasi native harus menyelesaikan OAuth redirect/PKCE sebelum tombol Discord di mod dapat dipakai.
 - Atur URL redirect yang diizinkan sesuai callback yang nanti dipakai client.
 
@@ -42,6 +44,6 @@ Chat mencoba OpenRouter free terlebih dahulu, lalu FreeLLMAPI bila endpoint/key 
 
 ## Menghubungkan game
 
-Setelah setup backend, buka **Gallery** di mod, isi Project URL dan `anon`/publishable key dari **Project Settings → API**, lalu tekan **Connect**. URL dan key tersebut adalah konfigurasi client publik dan disimpan lokal pada data mod; jangan masukkan service-role/provider secret. Email/password, Browse, dan upload dikerjakan dari menu yang sama.
+Setelah setup backend, buka **Gallery** di mod. Project URL sudah terisi sebagai default; masukkan `anon`/publishable key dari **Project Settings → API**, lalu tekan **Connect**. URL dan key tersebut adalah konfigurasi client publik dan disimpan lokal pada data mod; jangan masukkan service-role/provider secret. Endpoint chat dibentuk otomatis sebagai `/functions/v1/ai-chat` dari Project URL. Email/password, Browse, dan upload dikerjakan dari menu yang sama.
 
-Project Supabase tidak dapat dibuat otomatis tanpa login dan persetujuan pemilik. Proyek ini belum terhubung ke project live karena Project Ref dan akses akun belum tersedia.
+Project Supabase harus dibuat oleh pemilik. Jalankan setup dengan Project Ref dari project yang memang ingin dipakai.

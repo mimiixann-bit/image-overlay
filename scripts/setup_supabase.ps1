@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ProjectRef,
     [string]$FreeLlmApiUrl = "",
-    [string]$FreeLlmModel = ""
+    [string]$FreeLlmModel = "",
+    [switch]$ConfirmHostedChanges
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,11 +33,11 @@ if ($platforms.ContainsKey("freellmapi")) { $secretArgs += "FREE_LLM_API_KEY=$($
 if ($FreeLlmApiUrl) { $secretArgs += "FREE_LLM_API_URL=$FreeLlmApiUrl" }
 if ($FreeLlmModel) { $secretArgs += "FREE_LLM_MODEL=$FreeLlmModel" }
 
-& supabase login
-if ($LASTEXITCODE -ne 0) { throw "Supabase login failed." }
 & supabase link --project-ref $ProjectRef
 if ($LASTEXITCODE -ne 0) { throw "Could not link the Supabase project." }
-& supabase db push
+$hostedArgs = @()
+if ($ConfirmHostedChanges) { $hostedArgs += "--yes" }
+& supabase db push --remote @hostedArgs
 if ($LASTEXITCODE -ne 0) { throw "Supabase database migration failed." }
 if ($secretArgs.Count -gt 0) {
     $secretFile = Join-Path ([System.IO.Path]::GetTempPath()) ("image-overlay-secrets-" + [guid]::NewGuid().ToString("N") + ".env")
@@ -45,7 +46,7 @@ if ($secretArgs.Count -gt 0) {
             if ($secret -match "[`r`n]") { throw "A secret contained an unsupported newline." }
         }
         [System.IO.File]::WriteAllLines($secretFile, $secretArgs, [System.Text.UTF8Encoding]::new($false))
-        & supabase secrets set --env-file $secretFile
+        & supabase secrets set --remote=$ProjectRef --env-file $secretFile @hostedArgs
         if ($LASTEXITCODE -ne 0) { throw "Supabase secret setup failed. Secret values were not logged." }
     }
     finally {
@@ -54,11 +55,11 @@ if ($secretArgs.Count -gt 0) {
         }
     }
 }
-& supabase functions deploy ai-chat
+& supabase functions deploy ai-chat --remote=$ProjectRef @hostedArgs
 if ($LASTEXITCODE -ne 0) { throw "Could not deploy the AI chat function." }
-& supabase functions deploy ai-tags
+& supabase functions deploy ai-tags --remote=$ProjectRef @hostedArgs
 if ($LASTEXITCODE -ne 0) { throw "Could not deploy the AI tag function." }
-& supabase functions deploy community-image
+& supabase functions deploy community-image --remote=$ProjectRef @hostedArgs
 if ($LASTEXITCODE -ne 0) { throw "Could not deploy the community image function." }
 
 Write-Host "Done. API secret values were sent only to Supabase secrets and were not written to repository files." -ForegroundColor Green

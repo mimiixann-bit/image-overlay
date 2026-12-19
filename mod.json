@@ -26,6 +26,12 @@
     "geode.node-ids": ">=1.14.0"
   },
   "settings": {
+    "community-project-url": {
+      "type": "string",
+      "name": "Community Supabase URL",
+      "description": "Supabase project URL used for Gallery and the AI chat endpoint.",
+      "default": "https://awpbirjvqknyfoqdmpxt.supabase.co"
+    },
     "language": {
       "type": "string",
       "name": "Language / Idioma / Bahasa / Язык",

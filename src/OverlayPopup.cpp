@@ -6,6 +6,7 @@
 #include "Lang.hpp"
 #include "Community.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 static OverlayPopup* s_current = nullptr;
@@ -14,6 +15,49 @@ static int s_lastSub = 0;
 static bool s_skipAnim = false;
 
 namespace {
+    constexpr char const* kCommunityTags[] = {
+        "Art", "Character", "Anime", "Game",
+        "Meme", "Background", "Overlay", "Other"
+    };
+
+    std::string trimInput(std::string value) {
+        while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.erase(value.begin());
+        while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.pop_back();
+        return value;
+    }
+
+    std::string lowercase(std::string value) {
+        std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        return value;
+    }
+
+    CCSprite* galleryPreviewSprite(std::string const& path) {
+        auto dot = path.find_last_of('.');
+        auto extension = dot == std::string::npos ? std::string() : lowercase(path.substr(dot + 1));
+        if (extension != "gif") {
+            if (auto sprite = CCSprite::create(path.c_str())) return sprite;
+        }
+
+        video::Player player;
+        video::Frame frame;
+        std::string error;
+        if (!player.start(path, 256, frame, error)) return nullptr;
+        player.stop();
+
+        auto texture = new CCTexture2D();
+        if (!texture->initWithData(
+                frame.rgba.data(), kCCTexture2DPixelFormat_RGBA8888,
+                frame.width, frame.height,
+                CCSize(static_cast<float>(frame.width), static_cast<float>(frame.height)))) {
+            delete texture;
+            return nullptr;
+        }
+        texture->autorelease();
+        return CCSprite::createWithTexture(texture);
+    }
+
     struct Palette {
         char const* name;
         ccColor3B accent;
@@ -177,7 +221,7 @@ bool OverlayPopup::init() {
     m_buttonMenu->addChild(closeBtn);
 
     // ---- tab ----
-    char const* tabNames[kTabs] = {"Image", "Adjust", "Display", "Settings", "Backdrop", "AI", "Gallery", "Info"};
+    char const* tabNames[kTabs] = {"Image", "Adjust", "Display", "Settings", "Backdrop", "Gallery", "Info"};
     for (int i = 0; i < kTabs; i++) {
         auto txt = lang::tr(tabNames[i]);
         m_tabs[i] = CCMenuItemToggler::create(ui::tabNode(txt, 46.f, 26.f, false, 9.5f), ui::tabNode(txt, 46.f, 26.f, true, 9.5f), this, menu_selector(OverlayPopup::onTab));
@@ -257,69 +301,155 @@ bool OverlayPopup::init() {
     // ===== Tab 4: Custom backgrounds =====
     this->buildBackgrounds();
 
-    // ===== Tab 6: AI =====
-    auto aiHeading = ui::Label::create(lang::tr("AI Chat"), 13.f, ui::kText(), 0.f, ui::Align::Left, true);
-    aiHeading->setAnchorPoint({0.f, 0.5f});
-    aiHeading->setPosition({24.f, 174.f});
-    m_pages[6]->addChild(aiHeading);
-    m_aiStatus = ui::Label::create(lang::tr("Ask about images, overlays, setup, or editing."), 10.5f, ui::kSubtext(), 352.f);
-    m_aiStatus->setAnchorPoint({0.f, 1.f});
-    m_aiStatus->setPosition({24.f, 148.f});
-    m_pages[6]->addChild(m_aiStatus);
-    m_aiInput = TextInput::create(286.f, "Type a message...", "chatFont.fnt");
-    m_aiInput->setPosition({24.f, 48.f});
-    m_aiInput->setTextColor({238, 241, 248, 255});
-    m_aiInput->setMaxCharCount(4000);
-    m_pages[6]->addChild(m_aiInput);
-    this->addButton(6, lang::tr("Send"), ui::Style::Primary, menu_selector(OverlayPopup::onAiSend), 334.f, 48.f, 92.f, 28.f);
+    // ===== Tab 5: Community gallery =====
+    char const* galleryTabs[] = {"Account", "Browse", "Upload"};
+    for (int i = 0; i < 3; i++) {
+        m_galleryTabs[i] = CCMenuItemToggler::create(
+            ui::tabNode(lang::tr(galleryTabs[i]), 88.f, 24.f, false, 9.5f),
+            ui::tabNode(lang::tr(galleryTabs[i]), 88.f, 24.f, true, 9.5f),
+            this,
+            menu_selector(OverlayPopup::onGallerySub)
+        );
+        m_galleryTabs[i]->setTag(i);
+        m_galleryTabs[i]->setPosition({size.width * (i + 1.f) / 4.f, 178.f});
+        m_buttonMenu->addChild(m_galleryTabs[i]);
+        m_pageItems[5].push_back(m_galleryTabs[i]);
+        m_galleryPages[i] = CCNode::create();
+        m_pages[5]->addChild(m_galleryPages[i]);
+    }
 
-    // ===== Tab 7: Community gallery =====
-    auto galleryHeading = ui::Label::create(lang::tr("Community Gallery"), 13.f, ui::kText(), 0.f, ui::Align::Left, true);
-    galleryHeading->setAnchorPoint({0.f, 0.5f});
-    galleryHeading->setPosition({24.f, 174.f});
-    m_pages[7]->addChild(galleryHeading);
     m_communityStatus = ui::Label::create("", 10.5f, ui::kSubtext(), 352.f);
     m_communityStatus->setAnchorPoint({0.f, 1.f});
-    m_communityStatus->setPosition({24.f, 36.f});
-    m_pages[7]->addChild(m_communityStatus);
+    m_communityStatus->setPosition({24.f, 24.f});
+    m_galleryPages[0]->addChild(m_communityStatus);
 
     m_communityUrlInput = TextInput::create(164.f, "Supabase project URL", "chatFont.fnt");
     m_communityUrlInput->setTextColor({238, 241, 248, 255});
     m_communityUrlInput->setPosition({86.f, 142.f});
     m_communityUrlInput->setString(community::baseUrl());
-    m_pages[7]->addChild(m_communityUrlInput);
+    m_galleryPages[0]->addChild(m_communityUrlInput);
     m_communityKeyInput = TextInput::create(164.f, "Public / anon key", "chatFont.fnt");
     m_communityKeyInput->setTextColor({238, 241, 248, 255});
     m_communityKeyInput->setPosition({260.f, 142.f});
     m_communityKeyInput->setString(community::anonKey());
-    m_pages[7]->addChild(m_communityKeyInput);
-    this->addButton(7, lang::tr("Connect"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityConnect), 366.f, 142.f, 62.f, 26.f);
+    m_galleryPages[0]->addChild(m_communityKeyInput);
+    auto connect = this->addButton(5, lang::tr("Connect"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityConnect), 366.f, 142.f, 62.f, 26.f);
+    m_gallerySubItems[0].push_back(connect);
 
     m_communityEmailInput = TextInput::create(176.f, "Email", "chatFont.fnt");
     m_communityEmailInput->setPosition({104.f, 105.f});
     m_communityEmailInput->setTextColor({238, 241, 248, 255});
-    m_pages[7]->addChild(m_communityEmailInput);
+    m_galleryPages[0]->addChild(m_communityEmailInput);
     m_communityPasswordInput = TextInput::create(176.f, "Password", "chatFont.fnt");
     m_communityPasswordInput->setPasswordMode(true);
     m_communityPasswordInput->setPosition({288.f, 105.f});
     m_communityPasswordInput->setTextColor({238, 241, 248, 255});
-    m_pages[7]->addChild(m_communityPasswordInput);
-    this->addButton(7, lang::tr("Sign up"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityRegister), 40.f, 68.f, 70.f, 26.f);
-    this->addButton(7, lang::tr("Sign in"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityLogin), 120.f, 68.f, 70.f, 26.f);
-    this->addButton(7, lang::tr("Sign out"), ui::Style::Ghost, menu_selector(OverlayPopup::onCommunitySignOut), 200.f, 68.f, 70.f, 26.f);
-    this->addButton(7, lang::tr("Browse"), ui::Style::Primary, menu_selector(OverlayPopup::onCommunityBrowse), 280.f, 68.f, 70.f, 26.f);
-    this->addButton(7, lang::tr("Upload"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityUpload), 360.f, 68.f, 70.f, 26.f);
+    m_galleryPages[0]->addChild(m_communityPasswordInput);
+    m_gallerySubItems[0].push_back(this->addButton(5, lang::tr("Sign up"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityRegister), 40.f, 68.f, 70.f, 26.f));
+    m_gallerySubItems[0].push_back(this->addButton(5, lang::tr("Sign in"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityLogin), 120.f, 68.f, 70.f, 26.f));
+    m_gallerySubItems[0].push_back(this->addButton(5, lang::tr("Sign out"), ui::Style::Ghost, menu_selector(OverlayPopup::onCommunitySignOut), 200.f, 68.f, 70.f, 26.f));
 
-    // ===== Tab 5: Info =====
+    m_galleryFilterInput = TextInput::create(260.f, "Filter by title or tag...", "chatFont.fnt");
+    m_galleryFilterInput->setTextColor({238, 241, 248, 255});
+    m_galleryFilterInput->setPosition({166.f, 142.f});
+    m_galleryPages[1]->addChild(m_galleryFilterInput);
+    m_gallerySubItems[1].push_back(this->addButton(5, lang::tr("Refresh"), ui::Style::Primary, menu_selector(OverlayPopup::onCommunityBrowse), 366.f, 142.f, 78.f, 26.f));
+    m_gallerySubItems[1].push_back(this->addButton(5, lang::tr("Previous"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityPagePrev), 64.f, 19.f, 76.f, 22.f));
+    m_gallerySubItems[1].push_back(this->addButton(5, lang::tr("Next"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityPageNext), 384.f, 19.f, 76.f, 22.f));
+    m_galleryPageLabel = ui::Label::create("0 images", 10.f, ui::kSubtext(), 180.f, ui::Align::Center);
+    m_galleryPageLabel->setPosition({224.f, 19.f});
+    m_galleryPages[1]->addChild(m_galleryPageLabel);
+    m_galleryStatus = ui::Label::create("", 9.5f, ui::kSubtext(), 352.f);
+    m_galleryStatus->setAnchorPoint({0.f, 0.f});
+    m_galleryStatus->setPosition({24.f, 2.f});
+    m_galleryPages[1]->addChild(m_galleryStatus);
+
+    m_uploadTitleInput = TextInput::create(320.f, "Image title", "chatFont.fnt");
+    m_uploadTitleInput->setTextColor({238, 241, 248, 255});
+    m_uploadTitleInput->setMaxCharCount(120);
+    m_uploadTitleInput->setPosition({224.f, 146.f});
+    m_galleryPages[2]->addChild(m_uploadTitleInput);
+    auto tagHeading = ui::Label::create(lang::tr("Choose tags"), 10.f, ui::kSubtext());
+    tagHeading->setAnchorPoint({0.f, 0.5f});
+    tagHeading->setPosition({24.f, 128.f});
+    m_galleryPages[2]->addChild(tagHeading);
+    m_uploadSafetyToggle = CCMenuItemToggler::create(
+        ui::tabNode(lang::tr("SFW"), 54.f, 20.f, false, 8.5f),
+        ui::tabNode(lang::tr("NSFW"), 54.f, 20.f, true, 8.5f),
+        this, menu_selector(OverlayPopup::onCommunitySafetyToggle));
+    m_uploadSafetyToggle->setPosition({394.f, 128.f});
+    m_buttonMenu->addChild(m_uploadSafetyToggle);
+    m_pageItems[5].push_back(m_uploadSafetyToggle);
+    m_gallerySubItems[2].push_back(m_uploadSafetyToggle);
+    m_uploadSafetyToggle->toggle(m_uploadIsNsfw);
+    for (int i = 0; i < 8; i++) {
+        auto tagName = lang::tr(kCommunityTags[i]);
+        m_uploadTagToggles[i] = CCMenuItemToggler::create(
+            ui::tabNode(tagName, 84.f, 22.f, false, 9.f),
+            ui::tabNode(tagName, 84.f, 22.f, true, 9.f),
+            this,
+            menu_selector(OverlayPopup::onCommunityTagToggle)
+        );
+        m_uploadTagToggles[i]->setTag(i);
+        m_uploadTagToggles[i]->setPosition({68.f + (i % 4) * 96.f, i < 4 ? 105.f : 79.f});
+        m_buttonMenu->addChild(m_uploadTagToggles[i]);
+        m_pageItems[5].push_back(m_uploadTagToggles[i]);
+        m_gallerySubItems[2].push_back(m_uploadTagToggles[i]);
+    }
+    m_uploadTagsInput = TextInput::create(236.f, "Other tags, comma-separated", "chatFont.fnt");
+    m_uploadTagsInput->setTextColor({238, 241, 248, 255});
+    m_uploadTagsInput->setMaxCharCount(160);
+    m_uploadTagsInput->setPosition({150.f, 50.f});
+    m_galleryPages[2]->addChild(m_uploadTagsInput);
+    m_uploadStatus = ui::Label::create("", 9.5f, ui::kSubtext(), 352.f);
+    m_uploadStatus->setAnchorPoint({0.f, 0.f});
+    m_uploadStatus->setPosition({24.f, 8.f});
+    m_galleryPages[2]->addChild(m_uploadStatus);
+    m_gallerySubItems[2].push_back(this->addButton(5, lang::tr("Choose & Upload"), ui::Style::Primary, menu_selector(OverlayPopup::onCommunityUpload), 366.f, 50.f, 118.f, 26.f));
+    this->onGallerySub(nullptr);
+
+    // ===== Tab 6: Info and AI =====
+    char const* infoTabs[] = {"Guide", "AI Chat"};
+    for (int i = 0; i < 2; i++) {
+        m_infoTabs[i] = CCMenuItemToggler::create(
+            ui::tabNode(lang::tr(infoTabs[i]), 92.f, 24.f, false, 9.5f),
+            ui::tabNode(lang::tr(infoTabs[i]), 92.f, 24.f, true, 9.5f),
+            this,
+            menu_selector(OverlayPopup::onInfoSub)
+        );
+        m_infoTabs[i]->setTag(i);
+        m_infoTabs[i]->setPosition({size.width * (i + 1.f) / 3.f, 178.f});
+        m_buttonMenu->addChild(m_infoTabs[i]);
+        m_pageItems[6].push_back(m_infoTabs[i]);
+        m_infoPages[i] = CCNode::create();
+        m_pages[6]->addChild(m_infoPages[i]);
+    }
+
     auto info = ui::Label::create(lang::tr("All shortcuts can be changed in the mod settings.\nOpen menu: K key (PC) or the floating ball (phone).\nEdit Mode: F8, then drag with finger or mouse,\npinch or mouse wheel to resize.\nBrackets [ ] change the size by default."),
         11.f, ui::kText(), size.width - 48.f);
     info->setAnchorPoint({0.f, 1.f});
-    info->setPosition({24.f, 184.f});
+    info->setPosition({24.f, 150.f});
     {
         float ih = info->getContentSize().height;
         if (ih > 84.f) info->setScale(84.f / ih);
     }
-    m_pages[5]->addChild(info);
+    m_infoPages[0]->addChild(info);
+
+    auto aiHeading = ui::Label::create(lang::tr("AI Chat"), 13.f, ui::kText(), 0.f, ui::Align::Left, true);
+    aiHeading->setAnchorPoint({0.f, 0.5f});
+    aiHeading->setPosition({24.f, 150.f});
+    m_infoPages[1]->addChild(aiHeading);
+    m_aiStatus = ui::Label::create(lang::tr("Ask about images, overlays, setup, or editing."), 10.5f, ui::kSubtext(), 352.f);
+    m_aiStatus->setAnchorPoint({0.f, 1.f});
+    m_aiStatus->setPosition({24.f, 126.f});
+    m_infoPages[1]->addChild(m_aiStatus);
+    m_aiInput = TextInput::create(286.f, "Type a message...", "chatFont.fnt");
+    m_aiInput->setPosition({24.f, 48.f});
+    m_aiInput->setTextColor({238, 241, 248, 255});
+    m_aiInput->setMaxCharCount(4000);
+    m_infoPages[1]->addChild(m_aiInput);
+    this->addButton(6, lang::tr("Send"), ui::Style::Primary, menu_selector(OverlayPopup::onAiSend), 334.f, 48.f, 92.f, 28.f);
+    this->onInfoSub(nullptr);
 
     mgr->addKeyUser(1);
     mgr->onChange = [this]() { this->syncUI(); };
@@ -361,6 +491,16 @@ void OverlayPopup::buildBackgrounds() {
     heading->fitWidth(352.f);
     heading->setPosition({24.f, 175.f});
     m_pages[4]->addChild(heading);
+
+    auto warning = ui::roundRect(
+        {368.f, 22.f}, ui::rad(22.f, 8.f), {255, 170, 82, 28}, 0.8f, {255, 190, 110, 90});
+    warning->setPosition({200.f, 152.f});
+    m_pages[4]->addChild(warning);
+    auto warningText = ui::Label::create(
+        lang::tr("Backdrop is still being improved."), 10.f, {255, 204, 139}, 348.f,
+        ui::Align::Center);
+    warningText->setPosition({200.f, 152.f});
+    m_pages[4]->addChild(warningText);
 
     addRow("Main menu", 132.f, m_menuBackgroundStatus,
         menu_selector(OverlayPopup::onPickMenuBackground),
@@ -766,10 +906,146 @@ void OverlayPopup::switchTab(int t) {
         m_tabs[p]->toggle(on);
     }
     this->refreshSub();
+    this->onGallerySub(nullptr);
 }
 
 void OverlayPopup::onTab(CCObject* sender) {
     this->switchTab(static_cast<CCNode*>(sender)->getTag());
+}
+
+void OverlayPopup::onInfoSub(CCObject* sender) {
+    if (sender) m_infoSub = static_cast<CCNode*>(sender)->getTag();
+    for (int i = 0; i < 2; i++) {
+        bool on = i == m_infoSub;
+        m_infoPages[i]->setVisible(on);
+        m_infoTabs[i]->toggle(on);
+    }
+}
+
+void OverlayPopup::onGallerySub(CCObject* sender) {
+    if (sender) m_gallerySub = static_cast<CCNode*>(sender)->getTag();
+    for (int i = 0; i < 3; i++) {
+        bool on = i == m_gallerySub;
+        m_galleryPages[i]->setVisible(on);
+        if (on && m_tab == 5) ui::popIn(m_galleryPages[i], 0.97f);
+        m_galleryTabs[i]->toggle(on);
+        for (auto item : m_gallerySubItems[i]) {
+            bool visible = m_tab == 5 && on;
+            item->setVisible(visible);
+            item->setEnabled(visible);
+        }
+    }
+    if (m_tab == 5 && m_gallerySub == 1) this->onCommunityBrowse(nullptr);
+}
+
+void OverlayPopup::refreshGalleryBrowse() {
+    auto generation = ++m_galleryGeneration;
+    for (auto row : m_galleryBrowseRows) {
+        auto& pageItems = m_pageItems[5];
+        pageItems.erase(std::remove(pageItems.begin(), pageItems.end(), row), pageItems.end());
+        auto& subItems = m_gallerySubItems[1];
+        subItems.erase(std::remove(subItems.begin(), subItems.end(), row), subItems.end());
+        row->removeFromParentAndCleanup(true);
+    }
+    m_galleryBrowseRows.clear();
+    m_galleryThumbnailTargets.clear();
+    m_galleryVisibleItems.clear();
+
+    auto query = m_galleryFilterInput
+        ? lowercase(trimInput(m_galleryFilterInput->getString()))
+        : std::string();
+    for (size_t i = 0; i < m_galleryItems.size(); i++) {
+        if (m_galleryItems[i].nsfw && !community::signedIn()) continue;
+        auto searchable = lowercase(m_galleryItems[i].title);
+        for (auto const& tag : m_galleryItems[i].tags) {
+            searchable += " " + lowercase(tag);
+        }
+        if (query.empty() || searchable.find(query) != std::string::npos) {
+            m_galleryVisibleItems.push_back(i);
+        }
+    }
+
+    constexpr size_t pageSize = 2;
+    auto pageCount = std::max<size_t>(1, (m_galleryVisibleItems.size() + pageSize - 1) / pageSize);
+    m_galleryPage = std::min(m_galleryPage, static_cast<int>(pageCount - 1));
+    if (m_galleryPageLabel) {
+        m_galleryPageLabel->setText(lang::trf(
+            "Page {}/{} - {} images",
+            m_galleryPage + 1,
+            pageCount,
+            m_galleryVisibleItems.size()
+        ));
+    }
+    if (m_gallerySubItems[1].size() >= 3) {
+        m_gallerySubItems[1][1]->setEnabled(m_galleryPage > 0);
+        m_gallerySubItems[1][2]->setEnabled(static_cast<size_t>(m_galleryPage + 1) < pageCount);
+    }
+
+    auto first = static_cast<size_t>(m_galleryPage) * pageSize;
+    auto last = std::min(first + pageSize, m_galleryVisibleItems.size());
+    for (size_t rowIndex = first; rowIndex < last; rowIndex++) {
+        auto itemIndex = m_galleryVisibleItems[rowIndex];
+        auto const& image = m_galleryItems[itemIndex];
+        auto rowNode = ui::buttonNode("", 384.f, 46.f, ui::Style::Secondary, 10.5f);
+        auto thumbnail = ui::roundRect({52.f, 38.f}, 7.f, ui::kSurface(), 0.8f, ui::kLine());
+        thumbnail->setPosition({29.f, 23.f});
+        rowNode->addChild(thumbnail, 1);
+        auto title = ui::Label::create(image.title, 10.5f, ui::kText(), 250.f, ui::Align::Left, true);
+        title->setAnchorPoint({0.f, 0.5f});
+        title->setPosition({60.f, 29.f});
+        rowNode->addChild(title, 1);
+        std::string tagText;
+        if (!image.tags.empty()) {
+            for (size_t i = 0; i < image.tags.size(); i++) {
+                if (i) tagText += ", ";
+                tagText += image.tags[i];
+            }
+        } else tagText = lang::tr("No tags");
+        auto tags = ui::Label::create(tagText, 8.5f, ui::kSubtext(), 250.f, ui::Align::Left);
+        tags->setAnchorPoint({0.f, 0.5f});
+        tags->setPosition({60.f, 13.f});
+        rowNode->addChild(tags, 1);
+        auto badge = ui::roundRect(
+            {52.f, 17.f}, 7.f,
+            image.nsfw ? ccColor4B{173, 64, 86, 220} : ccColor4B{53, 142, 103, 210});
+        badge->setPosition({350.f, 23.f});
+        rowNode->addChild(badge, 1);
+        auto rating = ui::Label::create(image.nsfw ? "NSFW" : "SFW", 8.f, {255, 255, 255});
+        rating->setPosition({350.f, 23.f});
+        rowNode->addChild(rating, 2);
+
+        auto row = ui::makeItem(rowNode, this, menu_selector(OverlayPopup::onCommunitySelect));
+        row->setPosition({224.f, 105.f - static_cast<float>(rowIndex - first) * 50.f});
+        m_buttonMenu->addChild(row);
+        m_pageItems[5].push_back(row);
+        row->setTag(static_cast<int>(itemIndex));
+        m_galleryBrowseRows.push_back(row);
+        m_gallerySubItems[1].push_back(row);
+        bool visible = m_tab == 5 && m_gallerySub == 1;
+        row->setVisible(visible);
+        row->setEnabled(visible);
+        m_galleryThumbnailTargets.emplace_back(image.id, rowNode);
+        if (visible) ui::popIn(rowNode, 0.94f);
+        auto imageId = image.id;
+        auto objectPath = image.objectPath;
+        auto nsfw = image.nsfw;
+        community::preview(imageId, objectPath, nsfw,
+            [this, imageId, generation](bool success, std::string const&, std::string const& path) {
+                if (!success || s_current != this || generation != m_galleryGeneration) return;
+                auto target = std::find_if(
+                    m_galleryThumbnailTargets.begin(), m_galleryThumbnailTargets.end(),
+                    [&imageId](auto const& entry) { return entry.first == imageId; });
+                if (target == m_galleryThumbnailTargets.end() || !target->second) return;
+                auto sprite = galleryPreviewSprite(path);
+                if (!sprite) return;
+                auto size = sprite->getContentSize();
+                if (size.width <= 0.f || size.height <= 0.f) return;
+                sprite->setPosition({29.f, 23.f});
+                sprite->setScale(std::min(48.f / size.width, 34.f / size.height));
+                target->second->addChild(sprite, 2);
+                if (m_tab == 5 && m_gallerySub == 1) ui::popIn(sprite, 0.88f);
+            });
+    }
 }
 
 void OverlayPopup::syncUI() {
@@ -987,50 +1263,116 @@ void OverlayPopup::onAiSend(CCObject*) {
 }
 
 void OverlayPopup::onCommunityBrowse(CCObject*) {
-    if (!m_communityStatus) return;
-    m_communityStatus->setText("Loading community gallery...");
-    community::browse([this](bool success, std::string const& message,
+    if (!m_galleryStatus) return;
+    auto generation = ++m_galleryGeneration;
+    m_galleryStatus->setText("Loading community gallery...");
+    community::browse([this, generation](bool success, std::string const& message,
                              std::vector<community::ImageItem> const& items) {
+        if (s_current != this || generation != m_galleryGeneration) return;
         if (!success) {
-            m_communityStatus->setText(message);
+            m_galleryStatus->setText(message);
             return;
         }
-        if (items.empty()) {
-            m_communityStatus->setText("No published images yet.");
-            return;
-        }
-        std::string shown = fmt::format("{}: ", message);
-        size_t count = 0;
-        for (auto const& item : items) {
-            if (count++ >= 3) break;
-            if (count > 1) shown += " | ";
-            shown += item.title;
-        }
-        if (items.size() > 3) shown += fmt::format(" (+{} more)", items.size() - 3);
-        m_communityStatus->setText(shown);
+        m_galleryItems = items;
+        m_galleryPage = 0;
+        this->refreshGalleryBrowse();
+        if (items.empty()) m_galleryStatus->setText("No published images yet.");
+        else m_galleryStatus->setText(fmt::format("{} image(s) loaded. Click a row to load it.", items.size()));
     });
+}
+
+void OverlayPopup::onCommunityPagePrev(CCObject*) {
+    if (m_galleryPage > 0) {
+        m_galleryPage--;
+        this->refreshGalleryBrowse();
+    }
+}
+
+void OverlayPopup::onCommunityPageNext(CCObject*) {
+    m_galleryPage++;
+    this->refreshGalleryBrowse();
+}
+
+void OverlayPopup::onCommunitySelect(CCObject* sender) {
+    auto index = static_cast<CCNode*>(sender)->getTag();
+    if (index < 0 || static_cast<size_t>(index) >= m_galleryItems.size()) return;
+    auto title = m_galleryItems[index].title;
+    auto objectPath = m_galleryItems[index].objectPath;
+    if (m_galleryStatus) m_galleryStatus->setText(fmt::format("Loading {}...", title));
+    community::download(m_galleryItems[index].id, objectPath, [this, title](bool success, std::string const& message) {
+        if (s_current != this) return;
+        if (m_galleryStatus) {
+            m_galleryStatus->setText(success ? fmt::format("{}: {}", title, message) : message);
+        }
+    });
+}
+
+void OverlayPopup::onCommunityTagToggle(CCObject* sender) {
+    auto index = static_cast<CCNode*>(sender)->getTag();
+    if (index < 0 || index >= 8) return;
+    m_uploadTagSelected[index] = !m_uploadTagSelected[index];
+}
+
+void OverlayPopup::onCommunitySafetyToggle(CCObject*) {
+    m_uploadIsNsfw = !m_uploadIsNsfw;
 }
 
 void OverlayPopup::onCommunityUpload(CCObject*) {
     if (!community::signedIn()) {
         if (m_communityStatus) m_communityStatus->setText("Sign in before uploading.");
+        m_gallerySub = 0;
+        this->onGallerySub(nullptr);
         return;
     }
+    std::vector<std::string> tags;
+    for (int i = 0; i < 8; i++) {
+        if (m_uploadTagSelected[i]) tags.emplace_back(kCommunityTags[i]);
+    }
+    auto customTags = m_uploadTagsInput ? m_uploadTagsInput->getString() : std::string();
+    size_t start = 0;
+    while (start <= customTags.size()) {
+        auto end = customTags.find(',', start);
+        auto tag = trimInput(customTags.substr(start, end == std::string::npos ? end : end - start));
+        if (!tag.empty() && std::find(tags.begin(), tags.end(), tag) == tags.end()) {
+            tags.push_back(tag);
+        }
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    if (tags.empty()) {
+        if (m_uploadStatus) m_uploadStatus->setText("Choose at least one tag.");
+        return;
+    }
+    if (tags.size() > 8) {
+        if (m_uploadStatus) m_uploadStatus->setText("Choose up to 8 tags.");
+        return;
+    }
+    auto title = m_uploadTitleInput ? trimInput(m_uploadTitleInput->getString()) : std::string();
+    if (title.empty()) title = "Community image";
+    if (m_uploadStatus) m_uploadStatus->setText("Choose an image to upload...");
     file::FilePickOptions options;
-    options.filters.push_back({"Community images", {"*.png", "*.jpg", "*.jpeg", "*.webp"}});
+    options.filters.push_back({"Community images", {"*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"}});
     static auto* s_task = new async::TaskHolder<file::PickResult>();
     s_task->spawn(
         file::pick(file::PickMode::OpenFile, options),
-        [this](file::PickResult result) {
+        [this, title, tags](file::PickResult result) {
+            if (s_current != this) return;
             if (!result.isOk() || !result.unwrap()) {
-                if (m_communityStatus) m_communityStatus->setText("Could not open the image picker.");
+                if (m_uploadStatus) m_uploadStatus->setText("Image selection was cancelled or failed.");
                 return;
             }
             auto path = result.unwrap().value();
-            if (m_communityStatus) m_communityStatus->setText("Uploading...");
-            community::upload(path.string(), "Community image", {}, false,
+            if (m_uploadStatus) m_uploadStatus->setText("Uploading...");
+            community::upload(path.string(), title, tags, m_uploadIsNsfw,
                 [this](bool success, std::string const& message) {
-                    if (m_communityStatus) m_communityStatus->setText(message);
+                    if (s_current != this) return;
+                    if (!success) {
+                        if (m_uploadStatus) m_uploadStatus->setText(message);
+                        return;
+                    }
+                    if (m_galleryStatus) m_galleryStatus->setText(message);
+                    m_gallerySub = 1;
+                    this->onGallerySub(nullptr);
                 });
         }
     );

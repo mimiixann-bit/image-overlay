@@ -1,22 +1,41 @@
 #pragma once
 #include <Geode/Geode.hpp>
 #include "Ui.hpp"
+#include "Community.hpp"
+#include <utility>
 #include <vector>
 using namespace geode::prelude;
 
 class OverlayPopup : public Popup {
 protected:
-    static constexpr int kTabs = 8;
+    static constexpr int kTabs = 7;
     CCNode* m_pages[kTabs] = {};
     std::vector<CCMenuItem*> m_pageItems[kTabs];
     CCMenuItemToggler* m_tabs[kTabs] = {};
     int m_tab = 0;
+    int m_infoSub = 0;
+    int m_gallerySub = 0;
+    int m_galleryPage = 0;
+    int m_galleryGeneration = 0;
     // tab Settings
     int m_sub = 0, m_target = 0;
     bool m_replayAnim = false;
     CCNode* m_subPages[5] = {};
+    CCNode* m_infoPages[2] = {};
+    CCNode* m_galleryPages[3] = {};
     std::vector<CCMenuItem*> m_subItems[5];
+    std::vector<CCMenuItem*> m_gallerySubItems[3];
+    std::vector<CCMenuItem*> m_galleryBrowseRows;
+    std::vector<std::pair<std::string, CCNode*>> m_galleryThumbnailTargets;
+    std::vector<community::ImageItem> m_galleryItems;
+    std::vector<size_t> m_galleryVisibleItems;
     CCMenuItemToggler* m_subChips[5] = {};
+    CCMenuItemToggler* m_infoTabs[2] = {};
+    CCMenuItemToggler* m_galleryTabs[3] = {};
+    CCMenuItemToggler* m_uploadTagToggles[8] = {};
+    CCMenuItemToggler* m_uploadSafetyToggle = nullptr;
+    bool m_uploadTagSelected[8] = {};
+    bool m_uploadIsNsfw = false;
     CCMenuItemToggler* m_targetChips[3] = {};
     ui::Slider* m_rgb[3] = {};
     ui::Label* m_rgbVal[3] = {};
@@ -28,8 +47,14 @@ protected:
     TextInput* m_communityPasswordInput = nullptr;
     TextInput* m_communityUrlInput = nullptr;
     TextInput* m_communityKeyInput = nullptr;
+    TextInput* m_galleryFilterInput = nullptr;
+    TextInput* m_uploadTitleInput = nullptr;
+    TextInput* m_uploadTagsInput = nullptr;
     ui::Label* m_aiStatus = nullptr;
     ui::Label* m_communityStatus = nullptr;
+    ui::Label* m_galleryStatus = nullptr;
+    ui::Label* m_galleryPageLabel = nullptr;
+    ui::Label* m_uploadStatus = nullptr;
     CCNode* m_swatch = nullptr;
     CCMenuItemToggler* m_glowToggle = nullptr;
     CCMenuItemToggler* m_animToggle = nullptr;
@@ -82,6 +107,9 @@ protected:
     void onPreviewAnim(CCObject*);
     void syncUI();
     void onTab(CCObject*);
+    void onInfoSub(CCObject*);
+    void onGallerySub(CCObject*);
+    void refreshGalleryBrowse();
     void applySlider(int idx, float t);
     void onPick(CCObject*);
     void onPickVideo(CCObject*);
@@ -111,6 +139,11 @@ protected:
     void onLanguage(CCObject*);
     void onAiSend(CCObject*);
     void onCommunityBrowse(CCObject*);
+    void onCommunityPagePrev(CCObject*);
+    void onCommunityPageNext(CCObject*);
+    void onCommunitySelect(CCObject*);
+    void onCommunityTagToggle(CCObject*);
+    void onCommunitySafetyToggle(CCObject*);
     void onCommunityUpload(CCObject*);
     void onCommunityLogin(CCObject*);
     void onCommunityRegister(CCObject*);

@@ -10,6 +10,8 @@
 #include <cctype>
 #include <chrono>
 #include <filesystem>
+#include <memory>
+#include <unordered_map>
 
 namespace community {
 namespace {
@@ -25,11 +27,27 @@ static async::TaskHolder<web::WebResponse>* s_downloadTask =
     new async::TaskHolder<web::WebResponse>();
 static async::TaskHolder<web::WebResponse>* s_metadataTask =
     new async::TaskHolder<web::WebResponse>();
+static std::unordered_map<
+    std::string,
+    std::unique_ptr<async::TaskHolder<web::WebResponse>>
+> s_previewTasks;
 
 std::string trim(std::string value) {
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.erase(value.begin());
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.pop_back();
     return value;
+}
+
+std::string authErrorMessage(web::WebResponse& response, char const* fallback) {
+    auto body = response.json();
+    if (body) {
+        auto const& value = body.unwrap();
+        for (auto const* key : {"message", "msg", "error_description", "error"}) {
+            auto message = value[key].asString().unwrapOr("");
+            if (!message.empty()) return message;
+        }
+    }
+    return fallback;
 }
 
 std::string urlEncode(std::string const& value) {
@@ -62,16 +80,25 @@ std::string encodeStoragePath(std::string const& path) {
     return out;
 }
 
-std::string mimeForPath(std::string const& path) {
+std::string extensionForPath(std::string const& path) {
     auto extension = asp::fs::Path(path).extension();
     std::string ext = extension ? std::string(*extension) : std::string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
     if (!ext.empty() && ext.front() == '.') ext.erase(ext.begin());
+    if (ext == "jpeg") return "jpg";
+    if (ext == "jpg" || ext == "png" || ext == "webp" || ext == "gif") return ext;
+    return "";
+}
+
+std::string mimeForPath(std::string const& path) {
+    auto ext = extensionForPath(path);
     if (ext == "png") return "image/png";
     if (ext == "webp") return "image/webp";
-    return "image/jpeg";
+    if (ext == "gif") return "image/gif";
+    if (ext == "jpg") return "image/jpeg";
+    return "";
 }
 
 matjson::Value arrayOfStrings(std::vector<std::string> const& values) {
@@ -88,7 +115,9 @@ bool configured() {
 }
 
 std::string baseUrl() {
-    return Mod::get()->getSavedValue<std::string>("community_url", "");
+    auto configuredUrl = Mod::get()->getSavedValue<std::string>("community_url", "");
+    if (!configuredUrl.empty()) return configuredUrl;
+    return Mod::get()->getSettingValue<std::string>("community-project-url");
 }
 
 std::string anonKey() {
@@ -128,12 +157,14 @@ void login(std::string const& email, std::string const& password, ResultCallback
     s_loginTask->spawn(
         web::WebRequest()
             .header("apikey", anonKey())
-            .header("Authorization", "Bearer " + anonKey())
             .bodyJSON(body)
             .post(url),
         [callback](web::WebResponse response) mutable {
             if (!response.ok()) {
-                callback(false, "Email or password is invalid.");
+                callback(false, authErrorMessage(
+                    response,
+                    "Sign-in failed. Check your email, password, and email-confirmation status."
+                ));
                 return;
             }
             auto json = response.json();
@@ -170,12 +201,14 @@ void registerAccount(std::string const& email, std::string const& password, Resu
     s_loginTask->spawn(
         web::WebRequest()
             .header("apikey", anonKey())
-            .header("Authorization", "Bearer " + anonKey())
             .bodyJSON(body)
             .post(trim(baseUrl()) + "/auth/v1/signup"),
         [callback](web::WebResponse response) mutable {
             if (!response.ok()) {
-                callback(false, "Account could not be created. Check your email and password.");
+                callback(false, authErrorMessage(
+                    response,
+                    "Sign-up failed. Check the email, password length, and Supabase email-signup settings."
+                ));
                 return;
             }
             auto json = response.json();
@@ -316,13 +349,23 @@ void upload(std::string const& path, std::string const& title,
         callback(false, "Could not read the selected image.");
         return;
     }
+    auto extension = extensionForPath(path);
+    auto mime = mimeForPath(path);
+    if (extension.empty() || mime.empty()) {
+        callback(false, "Choose a PNG, JPEG, WebP, or GIF image.");
+        return;
+    }
+    auto data = binary.unwrap();
+    if (data.size() > 10 * 1024 * 1024) {
+        callback(false, "Images and GIFs must be 10 MiB or smaller.");
+        return;
+    }
     auto id = userId();
     if (id.empty()) {
         callback(false, "Your account ID is unavailable.");
         return;
     }
-    auto objectName = id + "/" + fmt::format("{}.png", std::chrono::steady_clock::now().time_since_epoch().count());
-    auto mime = mimeForPath(path);
+    auto objectName = id + "/" + fmt::format("{}.{}", std::chrono::steady_clock::now().time_since_epoch().count(), extension);
 
     auto token = Mod::get()->getSavedValue<std::string>("community_token", "");
     s_uploadTask->spawn(
@@ -331,7 +374,7 @@ void upload(std::string const& path, std::string const& title,
             .header("Authorization", "Bearer " + token)
             .header("Content-Type", mime)
             .header("x-upsert", "false")
-            .body(binary.unwrap())
+            .body(std::move(data))
             .post(trim(baseUrl()) + "/storage/v1/object/community-images/" + encodeStoragePath(objectName)),
         [callback, objectName, title, tags, nsfw, token](web::WebResponse uploadResponse) mutable {
             if (!uploadResponse.ok()) {
@@ -362,9 +405,62 @@ void upload(std::string const& path, std::string const& title,
     );
 }
 
-void download(std::string const& id, ResultCallback callback) {
+void preview(std::string const& id, std::string const& objectPath, bool nsfw,
+             PreviewCallback callback) {
+    if (!configured()) {
+        callback(false, "Supabase is not configured.", "");
+        return;
+    }
+    if (nsfw && !signedIn()) {
+        callback(false, "Sign in to view this NSFW image.", "");
+        return;
+    }
+    auto extension = extensionForPath(objectPath);
+    if (extension.empty()) {
+        callback(false, "The image format is not supported.", "");
+        return;
+    }
+    auto path = Mod::get()->getSaveDir() / fmt::format("community-preview-{}.{}", id, extension);
+    if (path.exists()) {
+        callback(true, "", path.string());
+        return;
+    }
+
+    auto url = trim(baseUrl()) +
+        "/functions/v1/community-image?id=" + urlEncode(id);
+    auto request = web::WebRequest().header("apikey", anonKey());
+    if (signedIn()) {
+        request.header(
+            "Authorization",
+            "Bearer " + Mod::get()->getSavedValue<std::string>("community_token", ""));
+    }
+    auto& task = s_previewTasks[id];
+    if (!task) task = std::make_unique<async::TaskHolder<web::WebResponse>>();
+    task->spawn(
+        request.get(url),
+        [callback, path](web::WebResponse response) mutable {
+            if (!response.ok()) {
+                callback(false, "Could not load the image preview.", "");
+                return;
+            }
+            auto data = response.data();
+            if (!file::writeBinary(path, ByteSpan(data))) {
+                callback(false, "Could not cache the image preview.", "");
+                return;
+            }
+            callback(true, "", path.string());
+        }
+    );
+}
+
+void download(std::string const& id, std::string const& objectPath, ResultCallback callback) {
     if (!configured()) {
         callback(false, "Supabase is not configured.");
+        return;
+    }
+    auto extension = extensionForPath(objectPath);
+    if (extension.empty()) {
+        callback(false, "The image format is not supported.");
         return;
     }
     auto url = trim(baseUrl()) +
@@ -379,13 +475,13 @@ void download(std::string const& id, ResultCallback callback) {
 
     s_downloadTask->spawn(
         request.get(url),
-        [callback, id](web::WebResponse response) mutable {
+        [callback, id, extension](web::WebResponse response) mutable {
             if (!response.ok()) {
                 callback(false, "The image could not be downloaded.");
                 return;
             }
             auto dir = Mod::get()->getSaveDir();
-            auto path = dir / fmt::format("community-{}.png", id);
+            auto path = dir / fmt::format("community-{}.{}", id, extension);
             auto native = fileutil::toStdPath(path);
             if (!native) {
                 callback(false, "Could not create the download path.");

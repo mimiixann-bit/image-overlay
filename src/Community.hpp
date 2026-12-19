@@ -20,6 +20,8 @@ using ResultCallback = std::function<void(bool success, std::string const& messa
 using ChatCallback = std::function<void(bool success, std::string const& content)>;
 using BrowseCallback = std::function<void(bool success, std::string const& message,
                                          std::vector<ImageItem> const& items)>;
+using PreviewCallback = std::function<void(bool success, std::string const& message,
+                                           std::string const& localPath)>;
 
 bool configured();
 std::string baseUrl();
@@ -34,7 +36,9 @@ void signOut();
 void chat(std::vector<std::pair<std::string, std::string>> const& messages,
           ChatCallback callback);
 void browse(BrowseCallback callback);
+void preview(std::string const& id, std::string const& objectPath, bool nsfw,
+             PreviewCallback callback);
 void upload(std::string const& path, std::string const& title,
             std::vector<std::string> const& tags, bool nsfw, ResultCallback callback);
-void download(std::string const& id, ResultCallback callback);
+void download(std::string const& id, std::string const& objectPath, ResultCallback callback);
 }
