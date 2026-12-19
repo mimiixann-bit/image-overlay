@@ -14,9 +14,9 @@ protected:
     // tab Settings
     int m_sub = 0, m_target = 0;
     bool m_replayAnim = false;
-    CCNode* m_subPages[3] = {};
-    std::vector<CCMenuItem*> m_subItems[3];
-    CCMenuItemToggler* m_subChips[3] = {};
+    CCNode* m_subPages[4] = {};
+    std::vector<CCMenuItem*> m_subItems[4];
+    CCMenuItemToggler* m_subChips[4] = {};
     CCMenuItemToggler* m_targetChips[3] = {};
     ui::Slider* m_rgb[3] = {};
     ui::Label* m_rgbVal[3] = {};
@@ -58,6 +58,7 @@ protected:
     void onSub(CCObject*);
     void onTarget(CCObject*);
     void onHexApply(CCObject*);
+    void onPalette(CCObject*);
     void onResetTheme(CCObject*);
     void onGlowToggle(CCObject*);
     void onAnimToggle(CCObject*);

@@ -12,6 +12,54 @@ static int s_lastSub = 0;
 static bool s_skipAnim = false;
 
 namespace {
+    struct Palette {
+        char const* name;
+        ccColor3B accent;
+        ccColor3B panel;
+        ccColor3B text;
+        ccColor3B swatches[3];
+    };
+
+    Palette const kPalettes[] = {
+        {"Prism",        {222, 107, 178}, {30, 22, 43}, {255, 245, 252}, {{255, 104, 132}, {255, 221, 110}, {119, 170, 255}}},
+        {"Daybreak",     {111, 190, 242}, {25, 31, 48}, {247, 246, 255}, {{111, 190, 242}, {241, 164, 196}, {255, 255, 255}}},
+        {"Cloudburst",   {93, 210, 218},  {20, 35, 46}, {238, 252, 255}, {{115, 193, 255}, {114, 232, 214}, {231, 248, 255}}},
+        {"Neon garden",  {176, 142, 255}, {29, 26, 43}, {249, 246, 255}, {{255, 224, 105}, {255, 255, 255}, {176, 142, 255}}},
+        {"Coral reef",   {255, 135, 120}, {42, 27, 34}, {255, 243, 239}, {{255, 128, 96}, {255, 177, 128}, {255, 218, 230}}},
+        {"Moonlight",    {171, 148, 255}, {24, 27, 45}, {240, 243, 255}, {{230, 120, 173}, {171, 148, 255}, {104, 190, 255}}},
+    };
+
+    bool sameColor(ccColor3B a, ccColor3B b) {
+        return a.r == b.r && a.g == b.g && a.b == b.b;
+    }
+
+    bool paletteSelected(Palette const& p) {
+        auto const& t = ui::theme();
+        return sameColor(t.accent, p.accent) && sameColor(t.panel, p.panel) && sameColor(t.text, p.text);
+    }
+
+    CCNode* paletteNode(Palette const& p, bool selected) {
+        constexpr float w = 112.f, h = 46.f;
+        auto root = CCNode::create();
+        root->setContentSize({w, h});
+        root->setAnchorPoint({0.5f, 0.5f});
+        if (selected) root->addChild(ui::glow({w, h}, 10.f, p.accent, 0.45f));
+        root->addChild(ui::roundRect({w, h}, ui::rad(h, 11.f), ui::kSurface(),
+            selected ? 1.5f : 1.f, selected ? ui::kAccent() : ui::kLine()));
+        auto label = ui::Label::create(lang::tr(p.name), 10.5f, ui::kText(), w - 18.f, ui::Align::Left, true);
+        label->setAnchorPoint({0.f, 0.5f});
+        label->setPosition({9.f, 32.f});
+        root->addChild(label);
+        for (int i = 0; i < 3; i++) {
+            auto color = p.swatches[i];
+            auto swatch = ui::roundRect({18.f, 7.f}, 3.5f, {color.r, color.g, color.b, 255},
+                0.5f, {255, 255, 255, 55});
+            swatch->setPosition({10.f + i * 34.f, 9.f});
+            root->addChild(swatch);
+        }
+        return root;
+    }
+
     // idx: 0 ukuran, 1 putar, 2 x, 3 y, 4 transparan, 5 transparansi bg
     struct Range { float lo, hi; };
     constexpr Range R[6] = { {0.1f, 5.f}, {-180.f, 180.f}, {0.f, 1.f}, {0.f, 1.f}, {0.05f, 1.f}, {0.f, 100.f} };
@@ -106,6 +154,16 @@ bool OverlayPopup::init() {
     sub->setAnchorPoint({0.f, 0.5f});
     sub->setPosition({20.f, H - 35.f});
     m_mainLayer->addChild(sub);
+    ccColor3B spectrum[] = {
+        {255, 104, 132}, {255, 177, 105}, {255, 224, 120},
+        {107, 215, 164}, {105, 183, 255}, {181, 139, 255}
+    };
+    for (int i = 0; i < 6; i++) {
+        auto segment = ui::roundRect({11.f, 3.f}, 1.5f,
+            {spectrum[i].r, spectrum[i].g, spectrum[i].b, 230});
+        segment->setPosition({20.f + i * 12.f, H - 48.f});
+        m_mainLayer->addChild(segment);
+    }
     auto closeBtn = ui::makeItem(ui::closeIcon(24.f), this, menu_selector(OverlayPopup::onClose));
     closeBtn->setPosition({W - 26.f, H - 26.f});
     m_buttonMenu->addChild(closeBtn);
@@ -346,13 +404,12 @@ void OverlayPopup::buildSettings() {
     auto size = m_mainLayer->getContentSize();
     auto& th = ui::theme();
 
-    // chip sub-tab + tombol reset tema
-    char const* subNames[3] = {"Color", "Shape", "Effects"};
-    for (int i = 0; i < 3; i++) {
+    char const* subNames[4] = {"Color", "Palette", "Shape", "Effects"};
+    for (int i = 0; i < 4; i++) {
         auto txt = lang::tr(subNames[i]);
-        auto chip = CCMenuItemToggler::create(ui::tabNode(txt, 72.f, 22.f, false, 11.f), ui::tabNode(txt, 72.f, 22.f, true, 11.f), this, menu_selector(OverlayPopup::onSub));
+        auto chip = CCMenuItemToggler::create(ui::tabNode(txt, 60.f, 22.f, false, 10.5f), ui::tabNode(txt, 60.f, 22.f, true, 10.5f), this, menu_selector(OverlayPopup::onSub));
         chip->setTag(i);
-        chip->setPosition({24.f + 36.f + i * 78.f, 174.f});
+        chip->setPosition({42.f + i * 63.f, 174.f});
         m_buttonMenu->addChild(chip);
         m_pageItems[3].push_back(chip);
         m_subChips[i] = chip;
@@ -421,31 +478,43 @@ void OverlayPopup::buildSettings() {
     m_swatch->setPosition({size.width - 24.f - 48.f, 29.f});
     m_subPages[0]->addChild(m_swatch);
 
-    // ===== sub 1: bentuk =====
-    this->addSetRow(1, 0, "Roundness", 138.f);
-    this->addSetRow(1, 1, "Panel opacity", 108.f);
+    auto paletteHint = ui::Label::create(lang::tr("Choose a palette"), 11.f, ui::kSubtext());
+    paletteHint->setAnchorPoint({0.f, 0.5f});
+    paletteHint->setPosition({24.f, 151.f});
+    m_subPages[1]->addChild(paletteHint);
+    for (int i = 0; i < (int)std::size(kPalettes); i++) {
+        auto item = ui::makeItem(paletteNode(kPalettes[i], paletteSelected(kPalettes[i])), this, menu_selector(OverlayPopup::onPalette));
+        item->setTag(i);
+        item->setPosition({68.f + (i % 3) * 132.f, i < 3 ? 112.f : 54.f});
+        m_buttonMenu->addChild(item);
+        m_subItems[1].push_back(item);
+    }
+
+    // ===== sub 2: bentuk =====
+    this->addSetRow(2, 0, "Roundness", 138.f);
+    this->addSetRow(2, 1, "Panel opacity", 108.f);
     {
         auto lbl = ui::Label::create(lang::tr("Preview"), 11.f, ui::kSubtext());
         lbl->setAnchorPoint({0.f, 0.5f});
         lbl->setPosition({24.f, 70.f});
-        m_subPages[1]->addChild(lbl);
+        m_subPages[2]->addChild(lbl);
         auto b1 = ui::buttonNode(lang::tr("Apply"), 96.f, 28.f, ui::Style::Primary);
         b1->setPosition({136.f, 44.f});
-        m_subPages[1]->addChild(b1);
+        m_subPages[2]->addChild(b1);
         auto b2 = ui::buttonNode(lang::tr("Cancel"), 96.f, 28.f, ui::Style::Secondary);
         b2->setPosition({244.f, 44.f});
-        m_subPages[1]->addChild(b2);
+        m_subPages[2]->addChild(b2);
         auto sw = ui::switchNode(true);
         sw->setPosition({328.f, 44.f});
-        m_subPages[1]->addChild(sw);
+        m_subPages[2]->addChild(sw);
     }
 
-    // ===== sub 2: efek =====
-    m_glowToggle = this->addSubToggle(2, lang::tr("Glow"), menu_selector(OverlayPopup::onGlowToggle), 24.f, 146.f, 250.f);
-    this->addSetRow(2, 2, "Glow strength", 120.f);
-    m_animToggle = this->addSubToggle(2, lang::tr("Animations"), menu_selector(OverlayPopup::onAnimToggle), 24.f, 92.f, 250.f);
-    this->addSetRow(2, 3, "Bounciness", 64.f);
-    this->addSubButton(2, lang::tr("Preview animation"), ui::Style::Secondary, menu_selector(OverlayPopup::onPreviewAnim), size.width / 2.f, 28.f, 190.f, 26.f);
+    // ===== sub 3: efek =====
+    m_glowToggle = this->addSubToggle(3, lang::tr("Glow"), menu_selector(OverlayPopup::onGlowToggle), 24.f, 146.f, 250.f);
+    this->addSetRow(3, 2, "Glow strength", 120.f);
+    m_animToggle = this->addSubToggle(3, lang::tr("Animations"), menu_selector(OverlayPopup::onAnimToggle), 24.f, 92.f, 250.f);
+    this->addSetRow(3, 3, "Bounciness", 64.f);
+    this->addSubButton(3, lang::tr("Preview animation"), ui::Style::Secondary, menu_selector(OverlayPopup::onPreviewAnim), size.width / 2.f, 28.f, 190.f, 26.f);
     m_glowToggle->toggle(th.glow);
     m_animToggle->toggle(th.anim);
 
@@ -500,6 +569,17 @@ void OverlayPopup::onHexApply(CCObject*) {
     this->scheduleRebuild();
 }
 
+void OverlayPopup::onPalette(CCObject* sender) {
+    int i = static_cast<CCNode*>(sender)->getTag();
+    if (i < 0 || i >= (int)std::size(kPalettes)) return;
+    auto const& p = kPalettes[i];
+    auto& t = ui::theme();
+    t.accent = p.accent;
+    t.panel = p.panel;
+    t.text = p.text;
+    this->scheduleRebuild();
+}
+
 void OverlayPopup::onResetTheme(CCObject*) {
     ui::resetTheme();
     this->scheduleRebuild();
@@ -521,7 +601,7 @@ void OverlayPopup::onPreviewAnim(CCObject*) {
 }
 
 void OverlayPopup::refreshSub() {
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         bool on = (m_tab == 3 && m_sub == i);
         if (m_subPages[i]) m_subPages[i]->setVisible(on);
         for (auto item : m_subItems[i]) {

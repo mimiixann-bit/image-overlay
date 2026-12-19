@@ -12,6 +12,7 @@ The image is always on the topmost layer and stays when you change scenes.
 - **Gestures:** in Edit Mode drag with a finger or mouse, pinch or use the mouse wheel to resize, two fingers to rotate.
 - **Hide in level / Hide in creator**, each on or off.
 - **Image size limit:** big images are resized to 1600px to save memory.
+- **Theme palettes:** apply one of six coordinated color styles, then fine-tune colors, shape and effects.
 - **Languages:** English (default), Indonesia, Español, Português, Русский.
 
 ## Opening the menu

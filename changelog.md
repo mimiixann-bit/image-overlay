@@ -1,3 +1,7 @@
+# Unreleased
+- Added six one-click color palettes with discreet names, color previews, and a spectrum accent in the menu header.
+- Added palette labels in all supported languages while keeping custom RGB and hex color controls.
+
 # v1.4.1
 - New Settings tab: choose the menu colors (RGB sliders or a hex code), roundness 1-100, glow effect and bouncy/smooth animations. Everything is saved
 - Fixed the GUI: circles, arrows, the close button and the floating ball were drawn as squares, and pill shapes had cut-off edges
