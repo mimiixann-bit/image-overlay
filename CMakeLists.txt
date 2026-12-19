@@ -68,3 +68,26 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
     target_precompile_headers(GeodeBindings PRIVATE "<Geode/Bindings.hpp>")
 endif()
 setup_geode_mod(${PROJECT_NAME})
+
+if (WIN32 AND VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
+    set(FFMPEG_RUNTIME_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
+    file(GLOB FFMPEG_RUNTIME_DLLS
+        "${FFMPEG_RUNTIME_DIR}/avcodec-*.dll"
+        "${FFMPEG_RUNTIME_DIR}/avformat-*.dll"
+        "${FFMPEG_RUNTIME_DIR}/avutil-*.dll"
+        "${FFMPEG_RUNTIME_DIR}/swscale-*.dll"
+    )
+    if (FFMPEG_RUNTIME_DLLS)
+        find_program(POWERSHELL_EXECUTABLE powershell.exe REQUIRED)
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/mod.json" MOD_JSON)
+        string(JSON MOD_ID GET "${MOD_JSON}" id)
+        add_custom_target(${PROJECT_NAME}_BUNDLE_FFMPEG ALL
+            COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
+                -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bundle_ffmpeg.ps1"
+                -Package "${CMAKE_CURRENT_BINARY_DIR}/${MOD_ID}.geode"
+                -FfmpegBin "${FFMPEG_RUNTIME_DIR}"
+            DEPENDS ${PROJECT_NAME}_PACKAGE ${FFMPEG_RUNTIME_DLLS}
+            VERBATIM
+        )
+    endif()
+endif()
