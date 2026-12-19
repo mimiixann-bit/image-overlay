@@ -47,7 +47,7 @@ namespace {
         std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
             return (char)std::tolower(ch);
         });
-        return ext == ".mp4" || ext == ".mov" || ext == ".m4v";
+        return ext == ".mp4" || ext == ".mov" || ext == ".m4v" || ext == ".gif";
     }
 
     bool decodeFile(std::string const& path, int maxSidePx, std::vector<uint8_t>& out, int& w, int& h, bool& resized) {
@@ -389,7 +389,7 @@ void ImageOverlay::pickImage() {
 void ImageOverlay::pickVideo() {
     static auto* s_pickTask = new async::TaskHolder<file::PickResult>();
     file::FilePickOptions opts;
-    opts.filters.push_back({"Videos", {"*.mp4", "*.mov", "*.m4v"}});
+    opts.filters.push_back({"Videos and GIFs", {"*.mp4", "*.mov", "*.m4v", "*.gif"}});
     s_pickTask->spawn(
         file::pick(file::PickMode::OpenFile, opts),
         [](file::PickResult result) {
