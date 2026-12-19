@@ -257,9 +257,6 @@ void ImageOverlay::tick() {
     bool force = m_editMode || m_brushing || m_cropEditing || m_keyUsers > 0;
     bool vis = !hide || force;
     auto parent = geode::OverlayManager::get();
-    if (CCDirector::get()->getNotificationNode() != parent) {
-        CCDirector::get()->setNotificationNode(parent);
-    }
     bool reorder = false;
     for (auto& L : m_layers) {
         if (!L->sprite) continue;
