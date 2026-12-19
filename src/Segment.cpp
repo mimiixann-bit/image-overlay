@@ -643,7 +643,7 @@ void colorRefine(std::vector<float> I[3], std::vector<float>& P, int W, int H, s
 // Dari peta peluang jaringan ke alpha resolusi penuh, tepi menempel ke gambar asli.
 std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap const& pm, Quality quality) {
     bool precise = quality == Quality::Precise;
-    float maxSide = precise ? 1800.f : 1000.f;
+    float maxSide = precise ? 2400.f : 1000.f;
     float s = std::min(1.f, maxSide / (float)std::max(w, h));
     int mw = std::max(8, (int)std::lround(w * s)), mh = std::max(8, (int)std::lround(h * s));
     size_t N = (size_t)mw * mh;
@@ -675,7 +675,7 @@ std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap 
     // buang bintik kecil yang tidak yakin (sisa latar yang lolos)
     {
         std::vector<int> comp(N, -1), q;
-        size_t minSize = std::max<size_t>(6, N / 3000);
+        size_t minSize = std::max<size_t>(6, N / (precise ? 30000 : 3000));
         for (size_t i = 0; i < N; i++) if (p[i] > 0.5f && comp[i] < 0) {
             q.clear(); q.push_back((int)i); comp[i] = (int)i; double sp = 0;
             for (size_t qi = 0; qi < q.size(); qi++) {
@@ -684,12 +684,13 @@ std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap 
                 int nb[4] = {x > 0 ? u - 1 : -1, x < mw - 1 ? u + 1 : -1, y > 0 ? u - mw : -1, y < mh - 1 ? u + mw : -1};
                 for (int v : nb) if (v >= 0 && comp[v] < 0 && p[v] > 0.5f) { comp[v] = (int)i; q.push_back(v); }
             }
-            if (q.size() < minSize && sp / q.size() < 0.7) for (int u : q) p[u] = 0.f;
+            if (!precise && q.size() < minSize && sp / q.size() < 0.7) for (int u : q) p[u] = 0.f;
         }
     }
     size_t fg = 0;
     for (size_t i = 0; i < N; i++) fg += p[i] > 0.5f;
-    if (fg < N / 200 || fg > N - N / 200) return {};
+    size_t fgMin = precise ? N / 1000 : N / 200;
+    if (fg < fgMin || fg > N - N / 200) return {};
 
     std::vector<uint8_t> out((size_t)w * h, 0);
     for (int y = 0; y < h; y++) {

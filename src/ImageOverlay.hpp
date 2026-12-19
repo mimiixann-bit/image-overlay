@@ -31,6 +31,10 @@ struct OverlayState {
     bool bgRemove = false;  // hapus background otomatis (deteksi subjek)
     BackgroundQuality bgQuality = BackgroundQuality::Balanced;
     int bgTransp = 100;     // transparansi background 0-100 (100 = hilang total)
+    bool videoPaused = false;
+    bool videoMuted = false;
+    float videoTrimStart = 0.f;
+    float videoTrimEnd = 1.f;
     int ratioMode = 0;      // 0 asli, 1 tukar (regang), 2 tukar (potong tengah)
     float crop[4] = {0, 0, 0, 0}; // kiri, kanan, atas, bawah
 };
@@ -49,6 +53,7 @@ struct Layer {
     bool busy = false;
     int job = 0;
     int importJob = 0;
+    int videoCutInterval = 0;
     CCRect region;               // area tekstur yang tampil (poin)
 };
 
@@ -135,6 +140,13 @@ public:
     void toggleBg();
     void toggleOverlay();
     void transpBy(int d);
+    void toggleVideoPaused();
+    void toggleVideoMuted();
+    bool videoPaused() const;
+    bool videoMuted() const;
+    void setVideoTrimStartToPosition();
+    void setVideoTrimEndToPosition();
+    void resetVideoTrim();
 
     // tampil/sembunyi menurut tempat (level / creator) dan pemeriksaan tiap frame
     bool hideInLevel() const { return m_hideLevel; }

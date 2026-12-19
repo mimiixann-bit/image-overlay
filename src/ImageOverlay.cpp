@@ -216,6 +216,11 @@ void ImageOverlay::readState(OverlayState& s, std::string const& p) {
     s.bgQuality = static_cast<BackgroundQuality>(std::clamp(
         m->getSavedValue<int>(p + "bgquality", static_cast<int>(BackgroundQuality::Balanced)), 0, 2));
     s.bgTransp  = m->getSavedValue<int>(p + "bgtransp", 100);
+    s.videoPaused = m->getSavedValue<bool>(p + "videopaused", false);
+    s.videoMuted = m->getSavedValue<bool>(p + "videomuted", false);
+    s.videoTrimStart = std::clamp(m->getSavedValue<float>(p + "videotrimstart", 0.f), 0.f, 1.f);
+    s.videoTrimEnd = std::clamp(m->getSavedValue<float>(p + "videotrimend", 1.f), 0.f, 1.f);
+    if (s.videoTrimEnd < s.videoTrimStart) s.videoTrimEnd = s.videoTrimStart;
     s.ratioMode = m->getSavedValue<int>(p + "ratio", 0);
     s.crop[0]   = m->getSavedValue<float>(p + "cropL", 0.f);
     s.crop[1]   = m->getSavedValue<float>(p + "cropR", 0.f);
@@ -237,6 +242,10 @@ void ImageOverlay::writeState(OverlayState const& s, std::string const& p) {
     m->setSavedValue(p + "bgremove", s.bgRemove);
     m->setSavedValue(p + "bgquality", static_cast<int>(s.bgQuality));
     m->setSavedValue(p + "bgtransp", s.bgTransp);
+    m->setSavedValue(p + "videopaused", s.videoPaused);
+    m->setSavedValue(p + "videomuted", s.videoMuted);
+    m->setSavedValue(p + "videotrimstart", s.videoTrimStart);
+    m->setSavedValue(p + "videotrimend", s.videoTrimEnd);
     m->setSavedValue(p + "ratio", s.ratioMode);
     m->setSavedValue(p + "cropL", s.crop[0]);
     m->setSavedValue(p + "cropR", s.crop[1]);
@@ -328,6 +337,13 @@ void ImageOverlay::tick() {
                 L->w = frame.width;
                 L->h = frame.height;
                 applyTexture(*L);
+                if (L->s.bgRemove && !L->busy) {
+                    L->videoCutInterval++;
+                    if (L->videoCutInterval >= 30) {
+                        L->videoCutInterval = 0;
+                        startCutJob(*L);
+                    }
+                }
             }
         }
     }
@@ -394,10 +410,7 @@ void ImageOverlay::pickVideo() {
             std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
                 return (char)std::tolower(ch);
             });
-            if (ext != ".mp4" && ext != ".mov" && ext != ".m4v") {
-                lang::alert(lang::tr("Unsupported video"), lang::tr("Choose an MP4, MOV, or M4V video."));
-                return;
-            }
+            if (ext.empty()) ext = ".mp4";
 
             auto nativeSource = fileutil::toStdPath(*selected);
             auto directory = Mod::get()->getSaveDir();
@@ -569,6 +582,14 @@ bool ImageOverlay::ensureLoaded(Layer& L) {
         L.h = firstFrame.height;
         L.px = std::move(firstFrame.rgba);
         L.videoPlayer = std::move(player);
+        int64_t duration = L.videoPlayer->durationUs();
+        if (duration > 0) {
+            L.videoPlayer->setTrim(
+                (int64_t)std::llround(duration * L.s.videoTrimStart),
+                (int64_t)std::llround(duration * L.s.videoTrimEnd));
+        }
+        L.videoPlayer->setPaused(L.s.videoPaused);
+        L.videoPlayer->setMuted(L.s.videoMuted);
         return true;
     }
     bool resized = false;
@@ -632,7 +653,7 @@ void ImageOverlay::createSprite(Layer& L) {
     L.sprite->addChild(L.outline);
     updateZ();
     refreshLayer(L);
-    if (L.s.bgRemove && !isVideoFile(L.s.file) && L.cut.empty()) startCutJob(L);
+    if (L.s.bgRemove && L.cut.empty()) startCutJob(L);
 }
 
 void ImageOverlay::destroySprite(Layer& L) {
@@ -746,7 +767,7 @@ void ImageOverlay::hideNoteIfIdle() {
 }
 
 void ImageOverlay::startCutJob(Layer& L) {
-    if (L.busy || L.px.empty() || isVideoFile(L.s.file)) return;
+    if (L.busy || L.px.empty()) return;
     L.busy = true;
     int token = ++L.job;
     m_jobs++;
@@ -786,13 +807,6 @@ void ImageOverlay::onCutDone(int id, int token, std::vector<uint8_t> cut) {
 
 void ImageOverlay::setBgRemove(bool on) {
     auto& L = cur();
-    if (on && isVideoFile(L.s.file)) {
-        L.s.bgRemove = false;
-        save();
-        lang::alert(lang::tr("Remove BG unavailable"), lang::tr("Background removal is not available for videos yet."));
-        if (onChange) onChange();
-        return;
-    }
     L.s.bgRemove = on;
     if (on) {
         if (L.sprite && L.cut.empty()) {
@@ -847,6 +861,64 @@ void ImageOverlay::toggleBg() { setBgRemove(!cur().s.bgRemove); }
 void ImageOverlay::transpBy(int d) {
     setBgTransparency(cur().s.bgTransp + d);
     if (onChange) onChange();
+}
+
+void ImageOverlay::toggleVideoPaused() {
+    auto& L = cur();
+    if (!L.videoPlayer) return;
+    L.videoPlayer->togglePaused();
+    L.s.videoPaused = L.videoPlayer->isPaused();
+    save();
+}
+
+void ImageOverlay::toggleVideoMuted() {
+    auto& L = cur();
+    if (!L.videoPlayer) return;
+    L.videoPlayer->toggleMuted();
+    L.s.videoMuted = L.videoPlayer->isMuted();
+    save();
+}
+
+bool ImageOverlay::videoPaused() const {
+    auto const& L = const_cast<ImageOverlay*>(this)->cur();
+    return L.videoPlayer ? L.videoPlayer->isPaused() : L.s.videoPaused;
+}
+
+bool ImageOverlay::videoMuted() const {
+    auto const& L = const_cast<ImageOverlay*>(this)->cur();
+    return L.videoPlayer ? L.videoPlayer->isMuted() : L.s.videoMuted;
+}
+
+void ImageOverlay::setVideoTrimStartToPosition() {
+    auto& L = cur();
+    if (!L.videoPlayer) return;
+    int64_t duration = L.videoPlayer->durationUs();
+    if (duration <= 0) return;
+    int64_t pos = std::clamp(L.videoPlayer->positionUs(), 0LL, duration);
+    L.s.videoTrimStart = (float)pos / (float)duration;
+    if (L.s.videoTrimEnd < L.s.videoTrimStart) L.s.videoTrimEnd = L.s.videoTrimStart;
+    L.videoPlayer->setTrim(pos, (int64_t)std::llround(duration * L.s.videoTrimEnd));
+    save();
+}
+
+void ImageOverlay::setVideoTrimEndToPosition() {
+    auto& L = cur();
+    if (!L.videoPlayer) return;
+    int64_t duration = L.videoPlayer->durationUs();
+    if (duration <= 0) return;
+    int64_t pos = std::clamp(L.videoPlayer->positionUs(), 0LL, duration);
+    L.s.videoTrimEnd = (float)pos / (float)duration;
+    if (L.s.videoTrimEnd < L.s.videoTrimStart) L.s.videoTrimStart = L.s.videoTrimEnd;
+    L.videoPlayer->setTrim((int64_t)std::llround(duration * L.s.videoTrimStart), pos);
+    save();
+}
+
+void ImageOverlay::resetVideoTrim() {
+    auto& L = cur();
+    L.s.videoTrimStart = 0.f;
+    L.s.videoTrimEnd = 1.f;
+    if (L.videoPlayer) L.videoPlayer->setTrim(0, L.videoPlayer->durationUs());
+    save();
 }
 
 // ---------- layer ----------

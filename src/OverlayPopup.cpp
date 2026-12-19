@@ -238,8 +238,10 @@ bool OverlayPopup::init() {
     for (int i = 0; i < 5; i++) this->addSliderRow(1, i, names[i], 172.f - i * 24.f);
     m_flipXToggle = this->addToggle(1, lang::tr("Flip H"), menu_selector(OverlayPopup::onFlipX), 24.f, 52.f);
     m_flipYToggle = this->addToggle(1, lang::tr("Flip V"), menu_selector(OverlayPopup::onFlipY), 208.f, 52.f);
-    this->addButton(1, lang::tr("Edit Mode"), ui::Style::Secondary, menu_selector(OverlayPopup::onEditMode), 124.f, 24.f, 140.f, 24.f);
-    this->addButton(1, lang::tr("Reset"), ui::Style::Danger, menu_selector(OverlayPopup::onReset), 276.f, 24.f, 140.f, 24.f);
+    this->addButton(1, lang::tr("Play"), ui::Style::Primary, menu_selector(OverlayPopup::onVideoPlay), 48.f, 24.f, 86.f, 24.f);
+    this->addButton(1, lang::tr("Mute"), ui::Style::Secondary, menu_selector(OverlayPopup::onVideoMute), 146.f, 24.f, 86.f, 24.f);
+    this->addButton(1, lang::tr("Set Start"), ui::Style::Secondary, menu_selector(OverlayPopup::onVideoTrimStart), 244.f, 24.f, 86.f, 24.f);
+    this->addButton(1, lang::tr("Set End"), ui::Style::Secondary, menu_selector(OverlayPopup::onVideoTrimEnd), 342.f, 24.f, 86.f, 24.f);
 
     // ===== Tab 2: Display =====
     m_hideLevelToggle = this->addToggle(2, lang::tr("Hide in level"), menu_selector(OverlayPopup::onHideLevel), 24.f, 164.f, 290.f);
@@ -762,6 +764,26 @@ void OverlayPopup::onPick(CCObject*) {
 
 void OverlayPopup::onPickVideo(CCObject*) {
     ImageOverlay::get()->pickVideo();
+}
+
+void OverlayPopup::onVideoPlay(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    mgr->toggleVideoPaused();
+    this->syncUI();
+}
+
+void OverlayPopup::onVideoMute(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    mgr->toggleVideoMuted();
+    this->syncUI();
+}
+
+void OverlayPopup::onVideoTrimStart(CCObject*) {
+    ImageOverlay::get()->setVideoTrimStartToPosition();
+}
+
+void OverlayPopup::onVideoTrimEnd(CCObject*) {
+    ImageOverlay::get()->setVideoTrimEndToPosition();
 }
 
 void OverlayPopup::onEnable(CCObject*) {

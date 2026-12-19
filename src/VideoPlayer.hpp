@@ -29,6 +29,16 @@ namespace video {
         bool takeFrame(Frame& frame);
         void stop();
 
+        void setPaused(bool paused);
+        bool isPaused() const { return m_paused.load(); }
+        void togglePaused();
+        void setMuted(bool muted) { m_muted = muted; }
+        bool isMuted() const { return m_muted.load(); }
+        void toggleMuted();
+        void setTrim(int64_t startUs, int64_t endUs);
+        int64_t durationUs() const { return m_durationUs; }
+        int64_t positionUs() const;
+
     private:
         class Decoder;
         std::unique_ptr<Decoder> m_decoder;
@@ -38,8 +48,15 @@ namespace video {
         int64_t m_durationUs = 0;
         int64_t m_frameDurationUs = 33333;
         std::atomic<bool> m_stopping{false};
+        std::atomic<bool> m_paused{false};
+        std::atomic<bool> m_muted{false};
+        int64_t m_trimStartUs = 0;
+        int64_t m_trimEndUs = 0;
+        std::atomic<int64_t> m_positionUs{0};
         std::mutex m_mutex;
         std::condition_variable m_cv;
+        std::chrono::steady_clock::time_point m_startedAt{};
+        std::chrono::steady_clock::time_point m_pausedAt{};
         Frame m_pending;
         bool m_hasPending = false;
         std::thread m_thread;

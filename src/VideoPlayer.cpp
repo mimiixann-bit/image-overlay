@@ -124,6 +124,17 @@ public:
     int64_t frameDurationUs() const { return m_frameDurationUs; }
     bool failed() const { return m_failed; }
 
+    bool seek(int64_t timestampUs) {
+        if (!m_format || m_streamIndex < 0) return false;
+        int64_t target = av_rescale_q(timestampUs, AVRational{1, 1000000}, m_stream->time_base);
+        if (av_seek_frame(m_format, m_streamIndex, target, AVSEEK_FLAG_BACKWARD) < 0) return false;
+        avcodec_flush_buffers(m_codec);
+        m_sentFlush = false;
+        m_failed = false;
+        m_nextTimestampUs = timestampUs;
+        return true;
+    }
+
 private:
     AVFormatContext* m_format = nullptr;
     AVCodecContext* m_codec = nullptr;
@@ -181,18 +192,13 @@ bool Player::validate(std::string const& path, std::string& error) {
     if (!decoder.open(path, 256, error)) return false;
     Frame frame;
     if (!decoder.next(frame)) {
-        error = decoder.failed() ? "This video could not be decoded." : "Video must be at least one second long.";
+        error = decoder.failed() ? "This video could not be decoded." : "The selected file contains no decodable video frames.";
         return false;
     }
-    if (decoder.durationUs() >= 1000000) return true;
-    if (decoder.durationUs() > 0) {
-        error = "Video must be at least one second long.";
-        return false;
-    }
-
+    if (decoder.durationUs() >= 1000) return true;
     int64_t firstTimestamp = frame.timestampUs;
     for (;;) {
-        if (frame.timestampUs - firstTimestamp + decoder.frameDurationUs() >= 1000000) return true;
+        if (decoder.durationUs() > 0 || frame.timestampUs - firstTimestamp + decoder.frameDurationUs() >= 1000) return true;
         if (!decoder.next(frame)) break;
     }
     error = decoder.failed() ? "This video could not be decoded." : "Video must be at least one second long.";
@@ -211,8 +217,16 @@ bool Player::start(std::string const& path, int maxSide, Frame& firstFrame, std:
     }
     m_firstTimestampUs = firstFrame.timestampUs;
     m_durationUs = m_decoder->durationUs();
+    if (m_durationUs <= 0) m_durationUs = firstFrame.timestampUs + m_decoder->frameDurationUs();
+    m_trimStartUs = 0;
+    m_trimEndUs = m_durationUs;
     m_frameDurationUs = m_decoder->frameDurationUs();
     m_stopping = false;
+    m_paused = false;
+    {
+        std::lock_guard lock(m_mutex);
+        m_startedAt = std::chrono::steady_clock::now();
+    }
     m_thread = std::thread([this] { run(); });
     return true;
 }
@@ -236,16 +250,28 @@ void Player::stop() {
 
 bool Player::publish(Frame&& frame, int64_t loopOffsetUs, int64_t relativeUs,
                      std::chrono::steady_clock::time_point startedAt) {
-    auto due = startedAt + std::chrono::microseconds(loopOffsetUs + relativeUs);
     std::unique_lock lock(m_mutex);
-    if (m_cv.wait_until(lock, due, [this] { return m_stopping.load(); })) return false;
-    m_pending = std::move(frame);
-    m_hasPending = true;
+    for (;;) {
+        if (m_stopping.load()) return false;
+        if (m_paused.load()) {
+            m_cv.wait(lock, [this] { return m_stopping.load() || !m_paused.load(); });
+            continue;
+        }
+        auto due = m_startedAt + std::chrono::microseconds(loopOffsetUs + relativeUs);
+        if (m_cv.wait_until(lock, due, [this] { return m_stopping.load() || m_paused.load(); })) {
+            if (m_stopping.load()) return false;
+            if (m_paused.load()) continue;
+        } else {
+            m_pending = std::move(frame);
+            m_hasPending = true;
+            m_positionUs.store(loopOffsetUs + relativeUs);
+            break;
+        }
+    }
     return true;
 }
 
 void Player::run() {
-    auto startedAt = std::chrono::steady_clock::now();
     int64_t loopOffsetUs = 0;
     int64_t firstTimestampUs = m_firstTimestampUs;
     int64_t lastRelativeUs = 0;
@@ -255,7 +281,20 @@ void Player::run() {
         if (m_decoder->next(frame)) {
             int64_t relativeUs = std::max<int64_t>(0, frame.timestampUs - firstTimestampUs);
             relativeUs = std::max(relativeUs, lastRelativeUs);
-            if (!publish(std::move(frame), loopOffsetUs, relativeUs, startedAt)) break;
+            int64_t absoluteUs = loopOffsetUs + relativeUs;
+            if (relativeUs < m_trimStartUs) continue;
+            if (m_trimEndUs > m_trimStartUs && relativeUs >= m_trimEndUs) {
+                loopOffsetUs += std::max(m_trimEndUs - m_trimStartUs, m_frameDurationUs);
+                if (!m_decoder->seek(m_trimStartUs + m_firstTimestampUs)) break;
+                Frame firstFrame;
+                if (!m_decoder->next(firstFrame)) break;
+                firstTimestampUs = firstFrame.timestampUs;
+                lastRelativeUs = 0;
+                if (!publish(std::move(firstFrame), loopOffsetUs, 0, std::chrono::steady_clock::now())) break;
+                continue;
+            }
+            m_positionUs.store(absoluteUs);
+            if (!publish(std::move(frame), loopOffsetUs, relativeUs, std::chrono::steady_clock::now())) break;
             lastRelativeUs = relativeUs;
             continue;
         }
@@ -273,6 +312,10 @@ void Player::run() {
             geode::log::error("Could not restart video '{}': {}", m_path, error);
             break;
         }
+        if (m_trimStartUs > 0 && !m_decoder->seek(m_trimStartUs + m_firstTimestampUs)) {
+            geode::log::error("Could not seek video '{}' to trim start", m_path);
+            break;
+        }
         Frame firstFrame;
         if (!m_decoder->next(firstFrame)) {
             geode::log::error("Could not decode the first frame of '{}'", m_path);
@@ -280,8 +323,33 @@ void Player::run() {
         }
         firstTimestampUs = firstFrame.timestampUs;
         lastRelativeUs = 0;
-        if (!publish(std::move(firstFrame), loopOffsetUs, 0, startedAt)) break;
+        if (!publish(std::move(firstFrame), loopOffsetUs, 0, std::chrono::steady_clock::now())) break;
     }
 }
+
+void Player::setPaused(bool paused) {
+    if (paused == m_paused.load()) return;
+    std::lock_guard lock(m_mutex);
+    if (paused) {
+        m_pausedAt = std::chrono::steady_clock::now();
+        m_paused = true;
+    } else {
+        if (m_paused.load()) m_startedAt += std::chrono::steady_clock::now() - m_pausedAt;
+        m_paused = false;
+    }
+    m_cv.notify_all();
+}
+
+void Player::togglePaused() { setPaused(!m_paused.load()); }
+void Player::toggleMuted() { m_muted = !m_muted.load(); }
+
+void Player::setTrim(int64_t startUs, int64_t endUs) {
+    int64_t duration = std::max<int64_t>(m_durationUs, 1);
+    m_trimStartUs = std::clamp(startUs, 0LL, duration);
+    m_trimEndUs = std::clamp(endUs, m_trimStartUs, duration);
+    if (m_trimEndUs <= m_trimStartUs) m_trimEndUs = duration;
+}
+
+int64_t Player::positionUs() const { return m_positionUs.load(); }
 
 }

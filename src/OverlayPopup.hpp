@@ -90,6 +90,10 @@ protected:
     void onBrush(CCObject*);
     void onEditMode(CCObject*);
     void onReset(CCObject*);
+    void onVideoPlay(CCObject*);
+    void onVideoMute(CCObject*);
+    void onVideoTrimStart(CCObject*);
+    void onVideoTrimEnd(CCObject*);
     void onLayerPrev(CCObject*);
     void onLayerNext(CCObject*);
     void onLayerNew(CCObject*);
