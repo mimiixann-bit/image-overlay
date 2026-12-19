@@ -1,0 +1,10 @@
+project_id = "image-overlay-community"
+
+[functions.ai-chat]
+verify_jwt = true
+
+[functions.ai-tags]
+verify_jwt = true
+
+[functions.community-image]
+verify_jwt = false

@@ -6,7 +6,7 @@ using namespace geode::prelude;
 
 class OverlayPopup : public Popup {
 protected:
-    static constexpr int kTabs = 6;
+    static constexpr int kTabs = 8;
     CCNode* m_pages[kTabs] = {};
     std::vector<CCMenuItem*> m_pageItems[kTabs];
     CCMenuItemToggler* m_tabs[kTabs] = {};
@@ -23,6 +23,11 @@ protected:
     ui::Slider* m_setSliders[4] = {};
     ui::Label* m_setVals[4] = {};
     TextInput* m_hexInput = nullptr;
+    TextInput* m_aiInput = nullptr;
+    TextInput* m_communityEmailInput = nullptr;
+    TextInput* m_communityPasswordInput = nullptr;
+    ui::Label* m_aiStatus = nullptr;
+    ui::Label* m_communityStatus = nullptr;
     CCNode* m_swatch = nullptr;
     CCMenuItemToggler* m_glowToggle = nullptr;
     CCMenuItemToggler* m_animToggle = nullptr;
@@ -101,6 +106,11 @@ protected:
     void onLayerUp(CCObject*);
     void onLayerDown(CCObject*);
     void onLanguage(CCObject*);
+    void onAiSend(CCObject*);
+    void onCommunityBrowse(CCObject*);
+    void onCommunityUpload(CCObject*);
+    void onCommunityLogin(CCObject*);
+    void onCommunitySignOut(CCObject*);
 public:
     static OverlayPopup* create();
     static void toggle();         // buka kalau tertutup, tutup kalau terbuka
