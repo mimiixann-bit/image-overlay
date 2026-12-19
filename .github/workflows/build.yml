@@ -12,16 +12,12 @@ jobs:
         config:
           - { name: Windows, os: windows-latest, vcpkg_triplet: x64-windows-static-md }
           - { name: MacOS, os: macos-latest, vcpkg_triplet: image-overlay-universal-osx }
-          - { name: iOS, os: macos-latest, target: iOS, sdkroot: iphoneos, vcpkg_triplet: arm64-ios }
+          - { name: iOS, os: macos-latest, target: iOS, vcpkg_triplet: arm64-ios }
           - { name: Android32, os: ubuntu-latest, target: Android32, vcpkg_triplet: image-overlay-arm-neon-android }
           - { name: Android64, os: ubuntu-latest, target: Android64, vcpkg_triplet: image-overlay-arm64-android }
     runs-on: ${{ matrix.config.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Set iOS SDK root
-        if: matrix.config.sdkroot != ''
-        shell: bash
-        run: echo "SDKROOT=${{ matrix.config.sdkroot }}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           repository: microsoft/vcpkg
@@ -35,6 +31,9 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+      - name: Install NASM on macOS
+        if: runner.os == 'macOS'
+        run: brew install nasm
       - name: Cache FFmpeg libraries
         uses: actions/cache@v4
         with:
@@ -54,10 +53,10 @@ jobs:
       - uses: geode-sdk/build-geode-mod@main
         with:
           combine: true
-          sccache: false
           target: ${{ matrix.config.target }}
           android-ndk-version: 29.0.14206865
-          configure-args: -DCMAKE_PREFIX_PATH=${{ github.workspace }}/vcpkg_installed/${{ matrix.config.vcpkg_triplet }}
+        env:
+          CMAKE_PREFIX_PATH: ${{ github.workspace }}/vcpkg_installed/${{ matrix.config.vcpkg_triplet }}
 
   package:
     name: Package
