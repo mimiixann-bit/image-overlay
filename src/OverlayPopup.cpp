@@ -307,7 +307,7 @@ void OverlayPopup::buildBackgrounds() {
         this->addButton(4, lang::tr("Clear"), ui::Style::Ghost, clear, 350.f, centerY, 58.f, 25.f);
     };
 
-    auto heading = ui::Label::create(lang::tr("Separate images for menu and gameplay/editor"), 11.f, ui::kSubtext());
+    auto heading = ui::Label::create(lang::tr("Choose multiple images; one fills each background box."), 11.f, ui::kSubtext());
     heading->setAnchorPoint({0.f, 0.5f});
     heading->fitWidth(352.f);
     heading->setPosition({24.f, 175.f});
@@ -320,7 +320,7 @@ void OverlayPopup::buildBackgrounds() {
         menu_selector(OverlayPopup::onPickLevelBackground),
         menu_selector(OverlayPopup::onClearLevelBackground));
 
-    auto note = ui::Label::create(lang::tr("Images appear inside Geometry Dash's background boxes."), 10.f, ui::kSubtext());
+    auto note = ui::Label::create(lang::tr("Menu has its own set; gameplay and editor share a set."), 10.f, ui::kSubtext());
     note->fitWidth(352.f);
     note->setPosition({200.f, 22.f});
     m_pages[4]->addChild(note);
@@ -719,10 +719,12 @@ void OverlayPopup::syncUI() {
     m_statusLabel->setString(lang::trf("Ratio: {}  |  Crop: {}",
         lang::tr(mgr->ratioName()), lang::tr(mgr->hasCrop() ? "on" : "none")).c_str());
     if (m_menuBackgroundStatus) {
-        m_menuBackgroundStatus->setString(lang::tr(custombg::hasMenuBackground() ? "Custom image active" : "Using Geometry Dash background").c_str());
+        int count = custombg::menuBackgroundCount();
+        m_menuBackgroundStatus->setString((count ? lang::trf("{} images selected", count) : lang::tr("No custom images")).c_str());
     }
     if (m_levelBackgroundStatus) {
-        m_levelBackgroundStatus->setString(lang::tr(custombg::hasLevelBackground() ? "Custom image active" : "Using Geometry Dash background").c_str());
+        int count = custombg::levelBackgroundCount();
+        m_levelBackgroundStatus->setString((count ? lang::trf("{} images selected", count) : lang::tr("No custom images")).c_str());
     }
 }
 

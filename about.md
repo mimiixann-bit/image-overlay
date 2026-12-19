@@ -13,7 +13,7 @@ The image is always on the topmost layer and stays when you change scenes.
 - **Hide in level / Hide in creator**, each on or off.
 - **Image size limit:** big images are resized to 1600px to save memory.
 - **Theme palettes:** apply one of seven coordinated color styles, including Sakura with falling petals, then fine-tune colors, shape and effects.
-- **Custom backdrops:** place crops of PNG or JPEG images inside decorative Geometry Dash background tiles. The main menu has its own image; gameplay and the editor share another. The original background remains visible.
+- **Custom backdrops:** select up to 15 PNG or JPEG images at once, with one image placed in each decorative Geometry Dash background tile. The main menu has its own collection; gameplay and the editor share another. The original background remains visible.
 - **Languages:** English (default), Indonesia, Español, Português, Русский.
 
 ## Opening the menu

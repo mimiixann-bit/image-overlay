@@ -6,6 +6,8 @@ class MenuLayer;
 namespace custombg {
     bool hasMenuBackground();
     bool hasLevelBackground();
+    int menuBackgroundCount();
+    int levelBackgroundCount();
     void pickMenuBackground();
     void pickLevelBackground();
     void clearMenuBackground();

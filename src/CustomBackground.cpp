@@ -10,14 +10,18 @@
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <vector>
 
 namespace custombg {
 namespace {
-    constexpr char kMenuKey[] = "custom_menu_background";
-    constexpr char kLevelKey[] = "custom_level_background";
+    constexpr char kMenuKey[] = "custom_menu_backgrounds";
+    constexpr char kLevelKey[] = "custom_level_backgrounds";
+    constexpr char kLegacyMenuKey[] = "custom_menu_background";
+    constexpr char kLegacyLevelKey[] = "custom_level_background";
     constexpr char kMenuNodeID[] = "mimiixann.image-overlay.menu-background";
     constexpr char kLevelNodeID[] = "mimiixann.image-overlay.level-background";
 
@@ -26,21 +30,46 @@ namespace {
     };
 
     constexpr Tile kTiles[] = {
-        {0.02f, 0.76f, 0.16f, 0.17f}, {0.20f, 0.76f, 0.29f, 0.20f},
-        {0.51f, 0.77f, 0.18f, 0.16f}, {0.72f, 0.75f, 0.25f, 0.19f},
-        {0.04f, 0.49f, 0.24f, 0.21f}, {0.31f, 0.50f, 0.17f, 0.18f},
-        {0.50f, 0.48f, 0.30f, 0.22f}, {0.83f, 0.49f, 0.14f, 0.20f},
-        {0.02f, 0.20f, 0.20f, 0.20f}, {0.25f, 0.18f, 0.29f, 0.22f},
-        {0.57f, 0.19f, 0.17f, 0.19f}, {0.77f, 0.17f, 0.21f, 0.23f},
+        {0.000f, 0.680f, 0.124f, 0.320f}, {0.148f, 0.685f, 0.246f, 0.315f},
+        {0.414f, 0.905f, 0.319f, 0.095f}, {0.754f, 0.619f, 0.246f, 0.381f},
+        {0.414f, 0.456f, 0.237f, 0.422f}, {0.215f, 0.342f, 0.178f, 0.310f},
+        {0.724f, 0.284f, 0.276f, 0.307f}, {0.000f, 0.284f, 0.197f, 0.150f},
+        {0.414f, 0.000f, 0.237f, 0.424f}, {0.215f, 0.000f, 0.179f, 0.314f},
+        {0.000f, 0.467f, 0.055f, 0.187f}, {0.084f, 0.467f, 0.106f, 0.187f},
+        {0.670f, 0.752f, 0.065f, 0.122f}, {0.670f, 0.615f, 0.065f, 0.117f},
+        {0.754f, 0.000f, 0.246f, 0.284f},
     };
 
-    std::string savedName(bool menu) {
-        return Mod::get()->getSavedValue<std::string>(menu ? kMenuKey : kLevelKey, "");
+    void removeSavedFile(std::string const& name);
+
+    std::vector<std::string> savedFiles(bool menu) {
+        auto mod = Mod::get();
+        auto key = menu ? kMenuKey : kLevelKey;
+        auto files = mod->getSavedValue<std::vector<std::string>>(key, {});
+        if (!files.empty()) return files;
+
+        auto legacyKey = menu ? kLegacyMenuKey : kLegacyLevelKey;
+        auto legacy = mod->getSavedValue<std::string>(legacyKey, "");
+        if (!legacy.empty()) {
+            mod->setSavedValue<std::string>(legacyKey, "");
+            if ((mod->getSaveDir() / legacy).exists()) {
+                files.push_back(legacy);
+                mod->setSavedValue<std::vector<std::string>>(key, files);
+            }
+        }
+        return files;
     }
 
-    asp::fs::Path savedPath(bool menu) {
-        auto name = savedName(menu);
-        return name.empty() ? asp::fs::Path() : Mod::get()->getSaveDir() / name;
+    std::vector<std::string> existingFiles(bool menu) {
+        auto files = savedFiles(menu);
+        files.erase(std::remove_if(files.begin(), files.end(), [](std::string const& name) {
+            return name.empty() || !(Mod::get()->getSaveDir() / name).exists();
+        }), files.end());
+        return files;
+    }
+
+    void removeSavedFiles(std::vector<std::string> const& names) {
+        for (auto const& name : names) removeSavedFile(name);
     }
 
     std::optional<std::string> detectImageExtension(asp::fs::Path const& path) {
@@ -71,6 +100,7 @@ namespace {
     void removeSavedFile(std::string const& name) {
         if (name.empty()) return;
         auto path = Mod::get()->getSaveDir() / name;
+        CCTextureCache::get()->removeTextureForKey(path.string().c_str());
         auto native = fileutil::toStdPath(path);
         if (!native) return;
         std::error_code ec;
@@ -78,85 +108,83 @@ namespace {
         if (ec) log::warn("Could not remove custom background '{}': {}", path.string(), ec.message());
     }
 
-    void setBackground(asp::fs::Path const& source, bool menu) {
-        auto extension = detectImageExtension(source);
-        if (!extension) {
-            lang::alert(lang::tr("Error"), lang::tr("Image could not be read"));
-            return;
-        }
-        if (extension->empty()) {
-            lang::alert(lang::tr("Unsupported image"), lang::tr("Choose a PNG or JPEG image."));
-            return;
-        }
-        auto name = fmt::format("custom-{}-background{}", menu ? "menu" : "level", *extension);
-        auto destination = Mod::get()->getSaveDir() / name;
-        auto nativeSource = fileutil::toStdPath(source);
-        auto nativeDestination = fileutil::toStdPath(destination);
-        if (!nativeSource || !nativeDestination) {
-            lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
-            return;
-        }
+    void setBackgrounds(std::vector<asp::fs::Path> const& sources, bool menu) {
+        size_t count = std::min(sources.size(), std::size(kTiles));
+        if (count == 0) return;
 
-        std::error_code ec;
-        bool sameFile = false;
-        if (std::filesystem::exists(*nativeDestination, ec) && !ec) {
-            sameFile = std::filesystem::equivalent(*nativeSource, *nativeDestination, ec);
+        auto mod = Mod::get();
+        auto previous = savedFiles(menu);
+        std::vector<std::string> names;
+        names.reserve(count);
+        auto batch = std::chrono::steady_clock::now().time_since_epoch().count();
+        for (size_t i = 0; i < count; ++i) {
+            auto const& source = sources[i];
+            auto extension = detectImageExtension(source);
+            if (!extension) {
+                removeSavedFiles(names);
+                lang::alert(lang::tr("Error"), lang::tr("Image could not be read"));
+                return;
+            }
+            if (extension->empty()) {
+                removeSavedFiles(names);
+                lang::alert(lang::tr("Unsupported image"), lang::tr("Choose PNG or JPEG image files."));
+                return;
+            }
+
+            auto name = fmt::format("custom-{}-{}-{}{}", menu ? "menu" : "level", batch, i, *extension);
+            auto destination = mod->getSaveDir() / name;
+            auto nativeSource = fileutil::toStdPath(source);
+            auto nativeDestination = fileutil::toStdPath(destination);
+            if (!nativeSource || !nativeDestination) {
+                removeSavedFiles(names);
+                lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
+                return;
+            }
+
+            std::error_code ec;
+            std::filesystem::copy_file(*nativeSource, *nativeDestination, ec);
+            if (ec) {
+                log::error("Could not copy custom background '{}': {}", source.string(), ec.message());
+                removeSavedFiles(names);
+                lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
+                return;
+            }
+            CCTextureCache::get()->removeTextureForKey(destination.string().c_str());
+            names.push_back(name);
         }
-        if (ec) {
-            log::error("Could not inspect custom background '{}': {}", source.string(), ec.message());
-            lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
-            return;
-        }
-        if (!sameFile) {
-            std::filesystem::copy_file(*nativeSource, *nativeDestination,
-                std::filesystem::copy_options::overwrite_existing, ec);
-        }
-        if (ec) {
-            log::error("Could not copy custom background '{}': {}", source.string(), ec.message());
-            lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
-            return;
-        }
-        CCTextureCache::get()->removeTextureForKey(destination.string().c_str());
 
         auto key = menu ? kMenuKey : kLevelKey;
-        auto previous = savedName(menu);
-        Mod::get()->setSavedValue<std::string>(key, name);
-        if (previous != name) removeSavedFile(previous);
+        mod->setSavedValue<std::vector<std::string>>(key, names);
         refreshCurrentBackgrounds();
+        removeSavedFiles(previous);
         ImageOverlay::get()->notifyChange();
+
+        if (sources.size() > count) {
+            lang::alert(lang::tr("Image limit reached"), lang::trf("Only the first {} images are used.", count));
+        }
     }
 
-    void pickBackground(bool menu) {
-        static auto* menuTask = new async::TaskHolder<file::PickResult>();
-        static auto* levelTask = new async::TaskHolder<file::PickResult>();
+    void pickBackgrounds(bool menu) {
+        static auto* menuTask = new async::TaskHolder<file::PickManyResult>();
+        static auto* levelTask = new async::TaskHolder<file::PickManyResult>();
         auto* task = menu ? menuTask : levelTask;
         file::FilePickOptions options;
         options.filters.push_back({"Images", {"*.png", "*.jpg", "*.jpeg"}});
-        task->spawn(file::pick(file::PickMode::OpenFile, options),
-            [menu](file::PickResult result) {
+        task->spawn(file::pickMany(options),
+            [menu](file::PickManyResult result) {
                 if (!result.isOk()) {
                     log::error("Could not open custom background picker: {}", result.unwrapErr());
                     lang::alert(lang::tr("Error"), lang::tr("Could not open the image picker."));
                     return;
                 }
                 auto selected = result.unwrap();
-                if (selected && !selected->empty()) setBackground(*selected, menu);
+                if (!selected.empty()) setBackgrounds(selected, menu);
             });
     }
 
-    CCNode* createImageTiles(std::string const& path) {
-        auto source = CCSprite::create(path.c_str());
-        if (!source) {
-            log::error("Could not load custom background '{}'", path);
-            return nullptr;
-        }
-        auto texture = source->getTexture();
-        auto imageSize = source->getContentSize();
+    CCNode* createImageTiles(std::vector<std::string> const& names) {
         auto screenSize = CCDirector::get()->getWinSize();
-        if (!texture || imageSize.width <= 0.f || imageSize.height <= 0.f ||
-            screenSize.width <= 0.f || screenSize.height <= 0.f) {
-            return nullptr;
-        }
+        if (names.empty() || screenSize.width <= 0.f || screenSize.height <= 0.f) return nullptr;
 
         auto root = CCNode::create();
         root->setContentSize(screenSize);
@@ -165,7 +193,18 @@ namespace {
 
         auto borders = CCDrawNode::create();
         root->addChild(borders, 1);
-        for (size_t i = 0; i < std::size(kTiles); ++i) {
+        size_t count = std::min(names.size(), std::size(kTiles));
+        for (size_t i = 0; i < count; ++i) {
+            auto path = Mod::get()->getSaveDir() / names[i];
+            auto source = CCSprite::create(path.string().c_str());
+            if (!source) {
+                log::error("Could not load custom background '{}'", path.string());
+                continue;
+            }
+            auto texture = source->getTexture();
+            auto imageSize = source->getContentSize();
+            if (!texture || imageSize.width <= 0.f || imageSize.height <= 0.f) continue;
+
             auto const& tile = kTiles[i];
             float width = screenSize.width * tile.width;
             float height = screenSize.height * tile.height;
@@ -186,15 +225,8 @@ namespace {
             auto image = CCSprite::createWithTexture(texture);
             if (!image) continue;
             float scale = std::max(width / imageSize.width, height / imageSize.height);
-            float excessX = imageSize.width * scale - width;
-            float excessY = imageSize.height * scale - height;
-            float sampleX = std::fmod(i * 0.6180339f, 1.f);
-            float sampleY = std::fmod(i * 0.381966f, 1.f);
             image->setScale(scale);
-            image->setPosition({
-                width * 0.5f + excessX * (0.5f - sampleX),
-                height * 0.5f + excessY * (0.5f - sampleY)
-            });
+            image->setPosition({width * 0.5f, height * 0.5f});
             clip->addChild(image);
             root->addChild(clip);
 
@@ -217,46 +249,54 @@ namespace {
 }
 
 bool hasMenuBackground() {
-    return !savedName(true).empty() && savedPath(true).exists();
+    return menuBackgroundCount() > 0;
 }
 
 bool hasLevelBackground() {
-    return !savedName(false).empty() && savedPath(false).exists();
+    return levelBackgroundCount() > 0;
+}
+
+int menuBackgroundCount() {
+    return static_cast<int>(existingFiles(true).size());
+}
+
+int levelBackgroundCount() {
+    return static_cast<int>(existingFiles(false).size());
 }
 
 void pickMenuBackground() {
-    pickBackground(true);
+    pickBackgrounds(true);
 }
 
 void pickLevelBackground() {
-    pickBackground(false);
+    pickBackgrounds(false);
 }
 
 void clearMenuBackground() {
-    auto previous = savedName(true);
-    Mod::get()->setSavedValue<std::string>(kMenuKey, "");
-    removeSavedFile(previous);
+    auto previous = savedFiles(true);
+    Mod::get()->setSavedValue<std::vector<std::string>>(kMenuKey, {});
+    removeSavedFiles(previous);
     refreshCurrentBackgrounds();
     ImageOverlay::get()->notifyChange();
 }
 
 void clearLevelBackground() {
-    auto previous = savedName(false);
-    Mod::get()->setSavedValue<std::string>(kLevelKey, "");
-    removeSavedFile(previous);
+    auto previous = savedFiles(false);
+    Mod::get()->setSavedValue<std::vector<std::string>>(kLevelKey, {});
+    removeSavedFiles(previous);
     refreshCurrentBackgrounds();
     ImageOverlay::get()->notifyChange();
 }
 
 void applyMenuBackground(MenuLayer* layer) {
     if (!layer) return;
-    auto name = savedName(true);
-    if (name.empty() || !savedPath(true).exists()) {
+    auto names = existingFiles(true);
+    if (names.empty()) {
         removeCustomChild(layer, kMenuNodeID);
         return;
     }
 
-    auto tiles = createImageTiles(savedPath(true).string());
+    auto tiles = createImageTiles(names);
     if (!tiles) return;
     removeCustomChild(layer, kMenuNodeID);
     tiles->setID(kMenuNodeID);
@@ -267,13 +307,13 @@ void applyLevelBackground(GJBaseGameLayer* layer) {
     if (!layer) return;
     auto background = layer->m_background;
     auto parent = background && background->getParent() ? background->getParent() : static_cast<CCNode*>(layer);
-    auto name = savedName(false);
-    if (name.empty() || !savedPath(false).exists()) {
+    auto names = existingFiles(false);
+    if (names.empty()) {
         removeCustomChild(parent, kLevelNodeID);
         return;
     }
 
-    auto tiles = createImageTiles(savedPath(false).string());
+    auto tiles = createImageTiles(names);
     if (!tiles) return;
     removeCustomChild(parent, kLevelNodeID);
     int zOrder = background ? background->getZOrder() : -100;
