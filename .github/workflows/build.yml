@@ -12,18 +12,21 @@ jobs:
         config:
           - { name: Windows, os: windows-latest }
           - { name: MacOS, os: macos-latest }
-          - { name: iOS, os: macos-latest, target: iOS, cmake_args: "-DCMAKE_OSX_SYSROOT=iphoneos" }
+          - { name: iOS, os: macos-latest, target: iOS, sdkroot: iphoneos }
           - { name: Android32, os: ubuntu-latest, target: Android32 }
           - { name: Android64, os: ubuntu-latest, target: Android64 }
     runs-on: ${{ matrix.config.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Set iOS SDK root
+        if: matrix.config.sdkroot != ''
+        shell: bash
+        run: echo "SDKROOT=${{ matrix.config.sdkroot }}" >> "$GITHUB_ENV"
       - uses: geode-sdk/build-geode-mod@main
         with:
           combine: true
           sccache: false
           target: ${{ matrix.config.target }}
-          cmake-args: ${{ matrix.config.cmake_args }}
 
   package:
     name: Package
