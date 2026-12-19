@@ -1,8 +1,8 @@
 #include "Ui.hpp"
+#include "FilePath.hpp"
 #include <Geode/ui/OverlayManager.hpp>
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
 
 namespace ui {
 
@@ -100,9 +100,8 @@ namespace {
     }
 
     std::string fontKey() {
-        std::error_code ec;
         auto custom = Mod::get()->getSaveDir() / "font.ttf";
-        if (std::filesystem::exists(custom, ec)) return custom.string();
+        if (custom.exists()) return custom.string();
         auto choice = Mod::get()->getSettingValue<std::string>("ui-font");
         return choice.find("Narrow") != std::string::npos ? "LiberationSansNarrow-Regular.ttf" : "Carlito-Regular.ttf";
     }
@@ -116,14 +115,13 @@ namespace {
             tried = true;
             key = k;
             font = Font();
-            std::error_code ec;
-            std::filesystem::path p(k);
-            if (p.is_absolute() && std::filesystem::exists(p, ec)) {
+            asp::fs::Path p(k);
+            if (p.isAbsolute() && p.exists()) {
                 font.load(p);
             } else {
                 auto dir = Mod::get()->getResourcesDir();
                 for (auto const& cand : {dir / k, dir / "fonts" / k}) {
-                    if (std::filesystem::exists(cand, ec) && font.load(cand)) break;
+                    if (cand.exists() && font.load(cand)) break;
                 }
             }
         }

@@ -375,7 +375,7 @@ namespace {
 
 std::mutex g_netMutex;
 U2Net g_net;
-std::filesystem::path g_modelPath;
+asp::fs::Path g_modelPath;
 bool g_modelTried = false;
 
 bool ensureNet() {
@@ -819,7 +819,7 @@ std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
 
 } // namespace
 
-void setModelPath(std::filesystem::path const& file) {
+void setModelPath(asp::fs::Path const& file) {
     std::lock_guard<std::mutex> lk(g_netMutex);
     if (g_modelPath == file) return;
     g_modelPath = file;

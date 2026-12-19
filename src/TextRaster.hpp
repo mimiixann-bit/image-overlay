@@ -1,6 +1,6 @@
 #pragma once
 #include <cstdint>
-#include <filesystem>
+#include <asp/fs/Path.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -17,7 +17,7 @@ namespace ui {
 
     class Font {
     public:
-        bool load(std::filesystem::path const& file);
+        bool load(asp::fs::Path const& file);
         bool ok() const { return (bool)m_impl; }
         // px = ukuran huruf (em) dalam piksel; maxWpx > 0 = bungkus baris di lebar itu
         Bitmap render(std::string const& utf8, float px, float maxWpx, Align align, bool bold) const;

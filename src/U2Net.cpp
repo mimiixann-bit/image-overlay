@@ -1,4 +1,5 @@
 #include "U2Net.hpp"
+#include "FilePath.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -88,9 +89,11 @@ void conv(float const* in, float* out, int ci, int co, int H, int W, int k, int 
 
 } // namespace
 
-bool U2Net::load(std::filesystem::path const& file) {
+bool U2Net::load(asp::fs::Path const& file) {
     m_loaded = false;
-    std::ifstream f(file, std::ios::binary);
+    auto nativePath = fileutil::toStdPath(file);
+    if (!nativePath) return false;
+    std::ifstream f(*nativePath, std::ios::binary);
     if (!f) return false;
     char magic[4];
     if (!rd(f, magic, 4) || std::memcmp(magic, "U2NP", 4) != 0) return false;

@@ -56,7 +56,7 @@ public:
     void save();
     void restoreIfNeeded();
     void pickImage();
-    void importImage(std::filesystem::path const& src);
+    void importImage(asp::fs::Path const& src);
     void reloadAllImages();
     void setEnabled(bool on);
     void refresh();
@@ -164,5 +164,5 @@ private:
     void hideNoteIfIdle();
     void updateZ();
     void changed();
-    std::filesystem::path fileOf(Layer& L, char const* ext);
+    asp::fs::Path fileOf(Layer& L, char const* ext);
 };

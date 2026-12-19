@@ -1,4 +1,5 @@
 #include "TextRaster.hpp"
+#include "FilePath.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -43,9 +44,11 @@ namespace {
     Lut const& lut() { static Lut l; return l; }
 }
 
-bool Font::load(std::filesystem::path const& file) {
+bool Font::load(asp::fs::Path const& file) {
     auto impl = std::make_shared<Impl>();
-    std::ifstream f(file, std::ios::binary);
+    auto nativePath = fileutil::toStdPath(file);
+    if (!nativePath) return false;
+    std::ifstream f(*nativePath, std::ios::binary);
     if (!f) return false;
     impl->bytes.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     if (impl->bytes.size() < 1024) return false;

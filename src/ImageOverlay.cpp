@@ -2,6 +2,7 @@
 #include "BrushLayer.hpp"
 #include "CropPopup.hpp"
 #include "EditOverlay.hpp"
+#include "FilePath.hpp"
 #include "Lang.hpp"
 #include "OverlayPopup.hpp"
 #include "Segment.hpp"
@@ -28,8 +29,10 @@ namespace {
     }
 
     // baca 4 byte pertama: ".png", ".jpg", atau "" jika tidak dikenali
-    std::string sniffImageExt(std::filesystem::path const& p) {
-        std::ifstream f(p, std::ios::binary);
+    std::string sniffImageExt(asp::fs::PathView p) {
+        auto nativePath = fileutil::toStdPath(p);
+        if (!nativePath) return "";
+        std::ifstream f(*nativePath, std::ios::binary);
         unsigned char m[4] = {0, 0, 0, 0};
         if (f) f.read(reinterpret_cast<char*>(m), 4);
         if (m[0] == 0x89 && m[1] == 'P' && m[2] == 'N' && m[3] == 'G') return ".png";
@@ -38,14 +41,15 @@ namespace {
     }
 
     bool decodeFile(std::string const& path, int maxSidePx, std::vector<uint8_t>& out, int& w, int& h, bool& resized) {
-        auto ext = std::filesystem::path(path).extension().string();
+        auto extension = asp::fs::Path(path).extension();
+        auto ext = extension ? std::string(*extension) : std::string();
         for (auto& ch : ext) ch = (char)std::tolower((unsigned char)ch);
         auto type = CCImage::kFmtUnKnown;
         if (ext == ".png") type = CCImage::kFmtPng;
         else if (ext == ".jpg" || ext == ".jpeg") type = CCImage::kFmtJpg;
         // Android: file picker bisa memberi file tanpa/salah ekstensi, jadi isi file yang dipercaya
         {
-            auto magic = sniffImageExt(std::filesystem::path(path));
+            auto magic = sniffImageExt(asp::fs::Path(path));
             if (magic == ".png") type = CCImage::kFmtPng;
             else if (magic == ".jpg") type = CCImage::kFmtJpg;
         }
@@ -95,8 +99,10 @@ namespace {
         return true;
     }
 
-    bool readBlob(std::filesystem::path const& p, uint32_t magic, int w, int h, uint64_t extra, std::vector<uint8_t>& out) {
-        std::ifstream f(p, std::ios::binary);
+    bool readBlob(asp::fs::PathView p, uint32_t magic, int w, int h, uint64_t extra, std::vector<uint8_t>& out) {
+        auto nativePath = fileutil::toStdPath(p);
+        if (!nativePath) return false;
+        std::ifstream f(*nativePath, std::ios::binary);
         if (!f) return false;
         uint32_t m = 0; int cw = 0, ch = 0; uint64_t ex = 0;
         f.read((char*)&m, 4); f.read((char*)&cw, 4); f.read((char*)&ch, 4); f.read((char*)&ex, 8);
@@ -106,12 +112,38 @@ namespace {
         return (bool)f;
     }
 
-    void writeBlob(std::filesystem::path const& p, uint32_t magic, int w, int h, uint64_t extra, std::vector<uint8_t> const& data) {
-        std::ofstream f(p, std::ios::binary | std::ios::trunc);
-        if (!f) return;
+    void writeBlob(asp::fs::PathView p, uint32_t magic, int w, int h, uint64_t extra, std::vector<uint8_t> const& data) {
+        auto nativePath = fileutil::toStdPath(p);
+        if (!nativePath) return;
+        std::ofstream f(*nativePath, std::ios::binary | std::ios::trunc);
+        if (!f) {
+            log::error("Could not open '{}' for writing", p.string());
+            return;
+        }
         f.write((char const*)&magic, 4); f.write((char const*)&w, 4); f.write((char const*)&h, 4);
         f.write((char const*)&extra, 8);
         f.write((char const*)data.data(), data.size());
+        if (!f) log::error("Could not write '{}' completely", p.string());
+    }
+
+    uint64_t fileSize(asp::fs::PathView p) {
+        auto nativePath = fileutil::toStdPath(p);
+        if (!nativePath) return 0;
+        std::error_code ec;
+        auto size = std::filesystem::file_size(*nativePath, ec);
+        if (ec) {
+            log::error("Could not read size of '{}': {}", p.string(), ec.message());
+            return 0;
+        }
+        return size;
+    }
+
+    void removeFile(asp::fs::PathView p) {
+        auto nativePath = fileutil::toStdPath(p);
+        if (!nativePath) return;
+        std::error_code ec;
+        std::filesystem::remove(*nativePath, ec);
+        if (ec) log::warn("Could not remove '{}': {}", p.string(), ec.message());
     }
 }
 
@@ -150,7 +182,7 @@ Layer* ImageOverlay::byId(int id) {
     return nullptr;
 }
 
-std::filesystem::path ImageOverlay::fileOf(Layer& L, char const* ext) {
+asp::fs::Path ImageOverlay::fileOf(Layer& L, char const* ext) {
     return Mod::get()->getSaveDir() / fmt::format("overlay{}{}", L.id, ext);
 }
 
@@ -287,12 +319,12 @@ void ImageOverlay::changed() {
 // ---------- impor gambar ----------
 
 void ImageOverlay::pickImage() {
-    static auto* s_pickTask = new async::TaskHolder<Result<std::optional<std::filesystem::path>>>();
+    static auto* s_pickTask = new async::TaskHolder<file::PickResult>();
     file::FilePickOptions opts;
     opts.filters.push_back({"Images", {"*.png", "*.jpg", "*.jpeg"}});
     s_pickTask->spawn(
         file::pick(file::PickMode::OpenFile, opts),
-        [](Result<std::optional<std::filesystem::path>> result) {
+        [](file::PickResult result) {
             if (result.isOk()) {
                 auto opt = result.unwrap();
                 if (opt && !opt->empty()) {
@@ -305,24 +337,31 @@ void ImageOverlay::pickImage() {
     );
 }
 
-void ImageOverlay::importImage(std::filesystem::path const& src) {
+void ImageOverlay::importImage(asp::fs::Path const& src) {
     auto& L = cur();
     auto dir = Mod::get()->getSaveDir();
     auto ext = sniffImageExt(src);
-    if (ext.empty()) ext = src.extension().string();
+    if (ext.empty()) ext = src.extension().value_or("");
     auto name = fmt::format("overlay{}{}", L.id, ext);
     auto dst = dir / name;
-    std::error_code ec;
-    if (!L.s.file.empty() && L.s.file != name) std::filesystem::remove(dir / L.s.file, ec);
+    if (!L.s.file.empty() && L.s.file != name) removeFile(dir / L.s.file);
     CCTextureCache::get()->removeTextureForKey(dst.string().c_str());
-    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
+    auto nativeSrc = fileutil::toStdPath(src);
+    auto nativeDst = fileutil::toStdPath(dst);
+    if (!nativeSrc || !nativeDst) {
+        lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::copy_file(*nativeSrc, *nativeDst, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
+        log::error("Could not copy image '{}': {}", src.string(), ec.message());
         lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
         return;
     }
     L.s.file = name;
-    std::filesystem::remove(fileOf(L, ".cut"), ec);
-    std::filesystem::remove(fileOf(L, ".brush"), ec);
+    removeFile(fileOf(L, ".cut"));
+    removeFile(fileOf(L, ".brush"));
     for (auto& c : L.s.crop) c = 0.f;
     L.s.ratioMode = 0;
     destroySprite(L);
@@ -369,12 +408,13 @@ void ImageOverlay::toggleOverlay() {
 bool ImageOverlay::ensureLoaded(Layer& L) {
     if (!L.px.empty()) return true;
     auto dir = Mod::get()->getSaveDir();
-    auto path = (dir / L.s.file).string();
+    auto path = dir / L.s.file;
+    auto pathString = path.string();
     bool resized = false;
     int lim = maxSide();
-    if (!decodeFile(path, lim, L.px, L.w, L.h, resized)) {
+    if (!decodeFile(pathString, lim, L.px, L.w, L.h, resized)) {
         L.px.clear();
-        log::error("Image Overlay: cannot decode {}", path);
+        log::error("Image Overlay: cannot decode {}", pathString);
         lang::alert(lang::tr("Error"), lang::tr("Image could not be read"));
         return false;
     }
@@ -384,8 +424,7 @@ bool ImageOverlay::ensureLoaded(Layer& L) {
     if (readBlob(fileOf(L, ".brush"), kBrushMagic, L.w, L.h, 0, b)) L.brush = std::move(b);
     if (L.s.bgRemove) {
         std::vector<uint8_t> c;
-        std::error_code ec;
-        uint64_t sz = std::filesystem::file_size(path, ec);
+        uint64_t sz = fileSize(path);
         if (readBlob(fileOf(L, ".cut"), kCutMagic, L.w, L.h, sz, c)) L.cut = std::move(c);
     }
     return true;
@@ -571,8 +610,7 @@ void ImageOverlay::onCutDone(int id, int token, std::vector<uint8_t> cut) {
                 lang::alert(lang::tr("Subject not detected"), lang::tr("The mod could not find a subject in this image. Try an image with a clear subject in the center, or remove the background with another tool and import a transparent PNG."));
             } else {
                 L->cut = std::move(cut);
-                std::error_code ec;
-                uint64_t sz = std::filesystem::file_size(Mod::get()->getSaveDir() / L->s.file, ec);
+                uint64_t sz = fileSize(Mod::get()->getSaveDir() / L->s.file);
                 writeBlob(fileOf(*L, ".cut"), kCutMagic, L->w, L->h, sz, L->cut);
             }
             if (L->sprite) applyTexture(*L);
@@ -588,8 +626,7 @@ void ImageOverlay::setBgRemove(bool on) {
     if (on) {
         if (L.sprite && L.cut.empty()) {
             std::vector<uint8_t> c;
-            std::error_code ec;
-            uint64_t sz = std::filesystem::file_size(Mod::get()->getSaveDir() / L.s.file, ec);
+            uint64_t sz = fileSize(Mod::get()->getSaveDir() / L.s.file);
             if (readBlob(fileOf(L, ".cut"), kCutMagic, L.w, L.h, sz, c)) L.cut = std::move(c);
             else startCutJob(L);
         }
@@ -633,10 +670,9 @@ void ImageOverlay::removeLayer() {
     auto& L = cur();
     if (m_brushing) endBrush();
     if (m_cropEditing) endCropEdit();
-    std::error_code ec;
-    if (!L.s.file.empty()) std::filesystem::remove(Mod::get()->getSaveDir() / L.s.file, ec);
-    std::filesystem::remove(fileOf(L, ".cut"), ec);
-    std::filesystem::remove(fileOf(L, ".brush"), ec);
+    if (!L.s.file.empty()) removeFile(Mod::get()->getSaveDir() / L.s.file);
+    removeFile(fileOf(L, ".cut"));
+    removeFile(fileOf(L, ".brush"));
     destroySprite(L);
     if (m_layers.size() <= 1) {
         int id = L.id;
@@ -845,17 +881,15 @@ void ImageOverlay::brushFlush(bool force) {
 
 void ImageOverlay::saveBrush() {
     auto& L = cur();
-    std::error_code ec;
     bool any = std::any_of(L.brush.begin(), L.brush.end(), [](uint8_t b) { return b != 0; });
     if (any) writeBlob(fileOf(L, ".brush"), kBrushMagic, L.w, L.h, 0, L.brush);
-    else std::filesystem::remove(fileOf(L, ".brush"), ec);
+    else removeFile(fileOf(L, ".brush"));
 }
 
 void ImageOverlay::clearBrush() {
     auto& L = cur();
     std::vector<uint8_t>().swap(L.brush);
-    std::error_code ec;
-    std::filesystem::remove(fileOf(L, ".brush"), ec);
+    removeFile(fileOf(L, ".brush"));
     applyTexture(L);
 }
 

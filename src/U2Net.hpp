@@ -1,6 +1,6 @@
 #pragma once
 #include <cstdint>
-#include <filesystem>
+#include <asp/fs/Path.hpp>
 #include <vector>
 
 // Penjalan jaringan U2-Netp (deteksi benda utama) dalam C++ murni, tanpa dependensi.
@@ -10,7 +10,7 @@ namespace seg {
     public:
         static constexpr int kSize = 320;
 
-        bool load(std::filesystem::path const& file);
+        bool load(asp::fs::Path const& file);
         bool loaded() const { return m_loaded; }
 
         // in: 3*kSize*kSize float (CHW, sudah dinormalisasi). out: kSize*kSize peluang 0..1.

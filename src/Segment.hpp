@@ -1,13 +1,13 @@
 #pragma once
 #include <cstdint>
-#include <filesystem>
+#include <asp/fs/Path.hpp>
 #include <vector>
 
 // Pemisah latar: jaringan saraf U2-Netp (rambut/bagian tipis ikut terjaga) + graph-cut warna
 // + guided filter, ditambah jalur khusus untuk gambar berlatar polos. Murni C++ standar.
 namespace seg {
     // File bobot jaringan (u2netp.bin). Tanpa file ini, dipakai algoritma lama (GrabCut-mirip).
-    void setModelPath(std::filesystem::path const& file);
+    void setModelPath(asp::fs::Path const& file);
     bool modelReady();
 
     // rgba: w*h*4 byte. Hasil: alpha w*h (255 = subjek, 0 = latar).
