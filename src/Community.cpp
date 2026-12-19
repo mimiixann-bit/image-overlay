@@ -49,14 +49,28 @@ std::string urlEncode(std::string const& value) {
     return out;
 }
 
+std::string encodeStoragePath(std::string const& path) {
+    std::string out;
+    size_t start = 0;
+    while (start < path.size()) {
+        auto end = path.find('/', start);
+        if (!out.empty()) out.push_back('/');
+        out += urlEncode(path.substr(start, end == std::string::npos ? end : end - start));
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    return out;
+}
+
 std::string mimeForPath(std::string const& path) {
     auto extension = asp::fs::Path(path).extension();
     std::string ext = extension ? std::string(*extension) : std::string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
-    if (ext == ".png") return "image/png";
-    if (ext == ".webp") return "image/webp";
+    if (!ext.empty() && ext.front() == '.') ext.erase(ext.begin());
+    if (ext == "png") return "image/png";
+    if (ext == "webp") return "image/webp";
     return "image/jpeg";
 }
 
@@ -74,11 +88,18 @@ bool configured() {
 }
 
 std::string baseUrl() {
-    return Mod::get()->getSettingValue<std::string>("community-url");
+    return Mod::get()->getSavedValue<std::string>("community_url", "");
 }
 
 std::string anonKey() {
-    return Mod::get()->getSettingValue<std::string>("community-anon-key");
+    return Mod::get()->getSavedValue<std::string>("community_anon_key", "");
+}
+
+void configure(std::string const& url, std::string const& publicKey) {
+    auto normalized = trim(url);
+    while (!normalized.empty() && normalized.back() == '/') normalized.pop_back();
+    Mod::get()->setSavedValue<std::string>("community_url", normalized);
+    Mod::get()->setSavedValue<std::string>("community_anon_key", trim(publicKey));
 }
 
 bool signedIn() {
@@ -129,6 +150,48 @@ void login(std::string const& email, std::string const& password, ResultCallback
             Mod::get()->setSavedValue<std::string>("community_token", token);
             Mod::get()->setSavedValue<std::string>("community_user_id", id);
             callback(true, "Signed in.");
+        }
+    );
+}
+
+void registerAccount(std::string const& email, std::string const& password, ResultCallback callback) {
+    if (!configured()) {
+        callback(false, "Supabase is not configured.");
+        return;
+    }
+    if (password.size() < 8) {
+        callback(false, "Password must contain at least 8 characters.");
+        return;
+    }
+    matjson::Value body = matjson::Value::object();
+    body["email"] = matjson::Value(trim(email));
+    body["password"] = matjson::Value(password);
+
+    s_loginTask->spawn(
+        web::WebRequest()
+            .header("apikey", anonKey())
+            .header("Authorization", "Bearer " + anonKey())
+            .bodyJSON(body)
+            .post(trim(baseUrl()) + "/auth/v1/signup"),
+        [callback](web::WebResponse response) mutable {
+            if (!response.ok()) {
+                callback(false, "Account could not be created. Check your email and password.");
+                return;
+            }
+            auto json = response.json();
+            if (!json) {
+                callback(false, "The sign-up response was invalid.");
+                return;
+            }
+            auto token = json.unwrap()["access_token"].asString().unwrapOr("");
+            auto id = json.unwrap()["user"]["id"].asString().unwrapOr("");
+            if (!token.empty() && !id.empty()) {
+                Mod::get()->setSavedValue<std::string>("community_token", token);
+                Mod::get()->setSavedValue<std::string>("community_user_id", id);
+                callback(true, "Account created and signed in.");
+            } else {
+                callback(true, "Account created. Confirm your email, then sign in.");
+            }
         }
     );
 }
@@ -269,7 +332,7 @@ void upload(std::string const& path, std::string const& title,
             .header("Content-Type", mime)
             .header("x-upsert", "false")
             .body(binary.unwrap())
-            .post(trim(baseUrl()) + "/storage/v1/object/community-images/" + urlEncode(objectName)),
+            .post(trim(baseUrl()) + "/storage/v1/object/community-images/" + encodeStoragePath(objectName)),
         [callback, objectName, title, tags, nsfw, token](web::WebResponse uploadResponse) mutable {
             if (!uploadResponse.ok()) {
                 callback(false, "The image upload failed.");
@@ -281,7 +344,7 @@ void upload(std::string const& path, std::string const& title,
             row["object_path"] = matjson::Value(objectName);
             row["tags"] = arrayOfStrings(tags);
             row["is_nsfw"] = matjson::Value(nsfw);
-            row["is_published"] = matjson::Value(false);
+            row["is_published"] = matjson::Value(true);
 
             s_metadataTask->spawn(
                 web::WebRequest()
@@ -291,7 +354,7 @@ void upload(std::string const& path, std::string const& title,
                     .bodyJSON(row)
                     .post(trim(baseUrl()) + "/rest/v1/community_images"),
                 [callback](web::WebResponse metadataResponse) mutable {
-                    if (metadataResponse.ok()) callback(true, "Uploaded. It will appear after publishing.");
+                    if (metadataResponse.ok()) callback(true, "Image published to the gallery.");
                     else callback(false, "Image uploaded, but metadata could not be saved.");
                 }
             );

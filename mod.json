@@ -49,18 +49,6 @@
         "Narrow (Arial Narrow-style)"
       ]
     },
-    "community-url": {
-      "type": "string",
-      "name": "Supabase community URL",
-      "description": "Public Supabase project URL. Project owners configure this once; never enter a service-role key.",
-      "default": ""
-    },
-    "community-anon-key": {
-      "type": "string",
-      "name": "Supabase public key",
-      "description": "Public/anon/publishable key only. Never enter a service-role or provider key.",
-      "default": ""
-    },
     "max-image-size": {
       "type": "int",
       "name": "Max image size (px)",

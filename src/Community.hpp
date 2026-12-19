@@ -24,10 +24,12 @@ using BrowseCallback = std::function<void(bool success, std::string const& messa
 bool configured();
 std::string baseUrl();
 std::string anonKey();
+void configure(std::string const& url, std::string const& publicKey);
 bool signedIn();
 std::string userId();
 
 void login(std::string const& email, std::string const& password, ResultCallback callback);
+void registerAccount(std::string const& email, std::string const& password, ResultCallback callback);
 void signOut();
 void chat(std::vector<std::pair<std::string, std::string>> const& messages,
           ChatCallback callback);

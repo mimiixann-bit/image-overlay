@@ -280,22 +280,35 @@ bool OverlayPopup::init() {
     m_pages[7]->addChild(galleryHeading);
     m_communityStatus = ui::Label::create("", 10.5f, ui::kSubtext(), 352.f);
     m_communityStatus->setAnchorPoint({0.f, 1.f});
-    m_communityStatus->setPosition({24.f, 148.f});
+    m_communityStatus->setPosition({24.f, 36.f});
     m_pages[7]->addChild(m_communityStatus);
 
+    m_communityUrlInput = TextInput::create(164.f, "Supabase project URL", "chatFont.fnt");
+    m_communityUrlInput->setTextColor({238, 241, 248, 255});
+    m_communityUrlInput->setPosition({86.f, 142.f});
+    m_communityUrlInput->setString(community::baseUrl());
+    m_pages[7]->addChild(m_communityUrlInput);
+    m_communityKeyInput = TextInput::create(164.f, "Public / anon key", "chatFont.fnt");
+    m_communityKeyInput->setTextColor({238, 241, 248, 255});
+    m_communityKeyInput->setPosition({260.f, 142.f});
+    m_communityKeyInput->setString(community::anonKey());
+    m_pages[7]->addChild(m_communityKeyInput);
+    this->addButton(7, lang::tr("Connect"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityConnect), 366.f, 142.f, 62.f, 26.f);
+
     m_communityEmailInput = TextInput::create(176.f, "Email", "chatFont.fnt");
-    m_communityEmailInput->setPosition({24.f, 112.f});
+    m_communityEmailInput->setPosition({104.f, 105.f});
     m_communityEmailInput->setTextColor({238, 241, 248, 255});
     m_pages[7]->addChild(m_communityEmailInput);
     m_communityPasswordInput = TextInput::create(176.f, "Password", "chatFont.fnt");
     m_communityPasswordInput->setPasswordMode(true);
-    m_communityPasswordInput->setPosition({208.f, 112.f});
+    m_communityPasswordInput->setPosition({288.f, 105.f});
     m_communityPasswordInput->setTextColor({238, 241, 248, 255});
     m_pages[7]->addChild(m_communityPasswordInput);
-    this->addButton(7, lang::tr("Sign in"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityLogin), 48.f, 82.f, 88.f, 26.f);
-    this->addButton(7, lang::tr("Sign out"), ui::Style::Ghost, menu_selector(OverlayPopup::onCommunitySignOut), 148.f, 82.f, 88.f, 26.f);
-    this->addButton(7, lang::tr("Browse"), ui::Style::Primary, menu_selector(OverlayPopup::onCommunityBrowse), 248.f, 82.f, 88.f, 26.f);
-    this->addButton(7, lang::tr("Upload"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityUpload), 348.f, 82.f, 88.f, 26.f);
+    this->addButton(7, lang::tr("Sign up"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityRegister), 40.f, 68.f, 70.f, 26.f);
+    this->addButton(7, lang::tr("Sign in"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityLogin), 120.f, 68.f, 70.f, 26.f);
+    this->addButton(7, lang::tr("Sign out"), ui::Style::Ghost, menu_selector(OverlayPopup::onCommunitySignOut), 200.f, 68.f, 70.f, 26.f);
+    this->addButton(7, lang::tr("Browse"), ui::Style::Primary, menu_selector(OverlayPopup::onCommunityBrowse), 280.f, 68.f, 70.f, 26.f);
+    this->addButton(7, lang::tr("Upload"), ui::Style::Secondary, menu_selector(OverlayPopup::onCommunityUpload), 360.f, 68.f, 70.f, 26.f);
 
     // ===== Tab 5: Info =====
     auto info = ui::Label::create(lang::tr("All shortcuts can be changed in the mod settings.\nOpen menu: K key (PC) or the floating ball (phone).\nEdit Mode: F8, then drag with finger or mouse,\npinch or mouse wheel to resize.\nBrackets [ ] change the size by default."),
@@ -308,31 +321,15 @@ bool OverlayPopup::init() {
     }
     m_pages[5]->addChild(info);
 
-    auto langTitle = ui::Label::create(lang::tr("Language:"), 12.f, ui::kSubtext(), 0.f, ui::Align::Left, true);
-    langTitle->setAnchorPoint({0.f, 0.5f});
-    langTitle->setPosition({24.f, 90.f});
-    langTitle->fitWidth(200.f);
-    m_pages[5]->addChild(langTitle);
-
-    char const* langLabels[5] = {"English", "Indonesia", "Español", "Português", "Русский"};
-    float lx[5] = {76.f, 200.f, 324.f, 138.f, 262.f};
-    float lyPos[5] = {62.f, 62.f, 62.f, 26.f, 26.f};
-    int curLang = lang::index();
-    for (int i = 0; i < 5; i++) {
-        auto spr = ui::buttonNode(langLabels[i], 112.f, 28.f, i == curLang ? ui::Style::Primary : ui::Style::Secondary, 12.5f);
-        auto btn = ui::makeItem(spr, this, menu_selector(OverlayPopup::onLanguage));
-        btn->setTag(i);
-        btn->setPosition({lx[i], lyPos[i]});
-        m_buttonMenu->addChild(btn);
-        m_pageItems[5].push_back(btn);
-    }
-
     mgr->addKeyUser(1);
     mgr->onChange = [this]() { this->syncUI(); };
     s_current = this;
 
     this->syncUI();
     this->switchTab(s_lastTab);
+    if (Mod::get()->getSavedValue<bool>("compact_menu", false)) {
+        m_mainLayer->setScale(0.78f);
+    }
     if (!s_skipAnim) ui::popIn(m_mainLayer);
     s_skipAnim = false;
     return true;
@@ -506,19 +503,19 @@ void OverlayPopup::buildSettings() {
     auto size = m_mainLayer->getContentSize();
     auto& th = ui::theme();
 
-    char const* subNames[4] = {"Color", "Palette", "Shape", "Effects"};
-    for (int i = 0; i < 4; i++) {
+    char const* subNames[5] = {"Color", "Palette", "Shape", "Effects", "General"};
+    for (int i = 0; i < 5; i++) {
         auto txt = lang::tr(subNames[i]);
-        auto chip = CCMenuItemToggler::create(ui::tabNode(txt, 60.f, 22.f, false, 10.5f), ui::tabNode(txt, 60.f, 22.f, true, 10.5f), this, menu_selector(OverlayPopup::onSub));
+        auto chip = CCMenuItemToggler::create(ui::tabNode(txt, 52.f, 22.f, false, 9.5f), ui::tabNode(txt, 52.f, 22.f, true, 9.5f), this, menu_selector(OverlayPopup::onSub));
         chip->setTag(i);
-        chip->setPosition({42.f + i * 63.f, 174.f});
+        chip->setPosition({35.f + i * 55.f, 174.f});
         m_buttonMenu->addChild(chip);
         m_pageItems[3].push_back(chip);
         m_subChips[i] = chip;
         m_subPages[i] = CCNode::create();
         m_pages[3]->addChild(m_subPages[i]);
     }
-    this->addButton(3, lang::tr("Reset theme"), ui::Style::Danger, menu_selector(OverlayPopup::onResetTheme), size.width - 24.f - 54.f, 174.f, 108.f, 22.f);
+    this->addButton(3, lang::tr("Reset theme"), ui::Style::Danger, menu_selector(OverlayPopup::onResetTheme), 350.f, 174.f, 88.f, 22.f);
 
     // ===== sub 0: warna =====
     char const* targets[3] = {"Accent", "Panel", "Text"};
@@ -620,6 +617,30 @@ void OverlayPopup::buildSettings() {
     m_glowToggle->toggle(th.glow);
     m_animToggle->toggle(th.anim);
 
+    auto languageTitle = ui::Label::create(lang::tr("Language:"), 12.f, ui::kSubtext());
+    languageTitle->setAnchorPoint({0.f, 0.5f});
+    languageTitle->setPosition({24.f, 143.f});
+    m_subPages[4]->addChild(languageTitle);
+    char const* languageNames[5] = {"English", "Indonesia", "Español", "Português", "Русский"};
+    for (int i = 0; i < 5; i++) {
+        auto item = this->addSubButton(
+            4, languageNames[i],
+            i == lang::index() ? ui::Style::Primary : ui::Style::Secondary,
+            menu_selector(OverlayPopup::onLanguage),
+            48.f + i * 76.f, 112.f, 70.f, 26.f);
+        item->setTag(i);
+    }
+    m_compactToggle = this->addSubToggle(
+        4, lang::tr("Compact menu"), menu_selector(OverlayPopup::onCompactToggle),
+        24.f, 64.f, 260.f);
+    m_compactToggle->toggle(Mod::get()->getSavedValue<bool>("compact_menu", false));
+    auto compactNote = ui::Label::create(
+        lang::tr("Scale down the menu to use less screen space."),
+        10.5f, ui::kSubtext(), 340.f);
+    compactNote->setAnchorPoint({0.f, 0.5f});
+    compactNote->setPosition({24.f, 34.f});
+    m_subPages[4]->addChild(compactNote);
+
     this->syncColor(true);
 }
 
@@ -720,7 +741,7 @@ void OverlayPopup::onPreviewAnim(CCObject*) {
 }
 
 void OverlayPopup::refreshSub() {
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         bool on = (m_tab == 3 && m_sub == i);
         if (m_subPages[i]) m_subPages[i]->setVisible(on);
         for (auto item : m_subItems[i]) {
@@ -946,6 +967,9 @@ void OverlayPopup::onAiSend(CCObject*) {
 
     static std::vector<std::pair<std::string, std::string>> s_messages;
     s_messages.push_back({"user", prompt});
+    if (s_messages.size() > 18) {
+        s_messages.erase(s_messages.begin(), s_messages.begin() + 2);
+    }
     m_aiStatus->setText("AI is thinking...");
     m_aiInput->setString("");
 
@@ -1022,7 +1046,35 @@ void OverlayPopup::onCommunityLogin(CCObject*) {
     });
 }
 
+void OverlayPopup::onCommunityRegister(CCObject*) {
+    if (!m_communityEmailInput || !m_communityPasswordInput || !m_communityStatus) return;
+    auto email = m_communityEmailInput->getString();
+    auto password = m_communityPasswordInput->getString();
+    m_communityStatus->setText("Creating account...");
+    community::registerAccount(email, password, [this](bool, std::string const& message) {
+        if (m_communityStatus) m_communityStatus->setText(message);
+    });
+}
+
 void OverlayPopup::onCommunitySignOut(CCObject*) {
     community::signOut();
     if (m_communityStatus) m_communityStatus->setText("Signed out.");
+}
+
+void OverlayPopup::onCommunityConnect(CCObject*) {
+    if (!m_communityUrlInput || !m_communityKeyInput || !m_communityStatus) return;
+    auto url = m_communityUrlInput->getString();
+    auto key = m_communityKeyInput->getString();
+    if (url.rfind("https://", 0) != 0 || key.empty()) {
+        m_communityStatus->setText("Enter the HTTPS Supabase URL and public anon key.");
+        return;
+    }
+    community::configure(url, key);
+    m_communityStatus->setText("Supabase connected. Sign in or browse the gallery.");
+}
+
+void OverlayPopup::onCompactToggle(CCObject*) {
+    bool compact = !Mod::get()->getSavedValue<bool>("compact_menu", false);
+    Mod::get()->setSavedValue("compact_menu", compact);
+    OverlayPopup::reopenIfOpen();
 }

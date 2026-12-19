@@ -14,9 +14,9 @@ protected:
     // tab Settings
     int m_sub = 0, m_target = 0;
     bool m_replayAnim = false;
-    CCNode* m_subPages[4] = {};
-    std::vector<CCMenuItem*> m_subItems[4];
-    CCMenuItemToggler* m_subChips[4] = {};
+    CCNode* m_subPages[5] = {};
+    std::vector<CCMenuItem*> m_subItems[5];
+    CCMenuItemToggler* m_subChips[5] = {};
     CCMenuItemToggler* m_targetChips[3] = {};
     ui::Slider* m_rgb[3] = {};
     ui::Label* m_rgbVal[3] = {};
@@ -26,11 +26,14 @@ protected:
     TextInput* m_aiInput = nullptr;
     TextInput* m_communityEmailInput = nullptr;
     TextInput* m_communityPasswordInput = nullptr;
+    TextInput* m_communityUrlInput = nullptr;
+    TextInput* m_communityKeyInput = nullptr;
     ui::Label* m_aiStatus = nullptr;
     ui::Label* m_communityStatus = nullptr;
     CCNode* m_swatch = nullptr;
     CCMenuItemToggler* m_glowToggle = nullptr;
     CCMenuItemToggler* m_animToggle = nullptr;
+    CCMenuItemToggler* m_compactToggle = nullptr;
     ui::Label* m_fileLabel = nullptr;
     ui::Label* m_statusLabel = nullptr;
     ui::Label* m_layerLabel = nullptr;
@@ -110,7 +113,10 @@ protected:
     void onCommunityBrowse(CCObject*);
     void onCommunityUpload(CCObject*);
     void onCommunityLogin(CCObject*);
+    void onCommunityRegister(CCObject*);
     void onCommunitySignOut(CCObject*);
+    void onCompactToggle(CCObject*);
+    void onCommunityConnect(CCObject*);
 public:
     static OverlayPopup* create();
     static void toggle();         // buka kalau tertutup, tutup kalau terbuka

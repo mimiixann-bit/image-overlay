@@ -37,7 +37,7 @@ create policy "Owners can read their own images"
 
 create policy "Signed-in users can create their own images"
     on public.community_images for insert to authenticated
-    with check (owner_id = (select auth.uid()) and not is_published);
+    with check (owner_id = (select auth.uid()));
 
 create policy "Owners can edit their own images"
     on public.community_images for update to authenticated
@@ -92,3 +92,44 @@ create policy "Users delete their own uploads"
         bucket_id = 'community-images'
         and (storage.foldername(name))[1] = (select auth.uid())::text
     );
+
+create table public.ai_chat_usage (
+    client_hash text not null,
+    window_kind text not null check (window_kind in ('minute', 'day')),
+    window_start timestamptz not null,
+    request_count integer not null default 0,
+    primary key (client_hash, window_kind, window_start)
+);
+
+alter table public.ai_chat_usage enable row level security;
+revoke all on public.ai_chat_usage from anon, authenticated;
+
+create or replace function public.consume_ai_chat_quota(p_client_hash text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    minute_count integer;
+    day_count integer;
+    current_time timestamptz := now();
+begin
+    insert into public.ai_chat_usage (client_hash, window_kind, window_start, request_count)
+    values (p_client_hash, 'minute', date_trunc('minute', current_time), 1)
+    on conflict (client_hash, window_kind, window_start)
+    do update set request_count = public.ai_chat_usage.request_count + 1
+    returning request_count into minute_count;
+
+    insert into public.ai_chat_usage (client_hash, window_kind, window_start, request_count)
+    values (p_client_hash, 'day', date_trunc('day', current_time), 1)
+    on conflict (client_hash, window_kind, window_start)
+    do update set request_count = public.ai_chat_usage.request_count + 1
+    returning request_count into day_count;
+
+    return minute_count <= 8 and day_count <= 60;
+end;
+$$;
+
+revoke all on function public.consume_ai_chat_quota(text) from public, anon, authenticated;
+grant execute on function public.consume_ai_chat_quota(text) to service_role;

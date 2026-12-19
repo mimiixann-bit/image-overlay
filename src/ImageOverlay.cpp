@@ -42,12 +42,15 @@ namespace {
 
     bool isVideoFile(std::string const& file) {
         auto extension = asp::fs::Path(file).extension();
-        if (!extension) return false;
-        std::string ext(*extension);
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
-            return (char)std::tolower(ch);
-        });
-        return ext == ".mp4" || ext == ".mov" || ext == ".m4v" || ext == ".gif";
+        if (extension) {
+            std::string ext(*extension);
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
+                return (char)std::tolower(ch);
+            });
+            if (!ext.empty() && ext.front() == '.') ext.erase(ext.begin());
+            if (ext == "mp4" || ext == "mov" || ext == "m4v" || ext == "gif") return true;
+        }
+        return file.find("-video-") != std::string::npos;
     }
 
     bool decodeFile(std::string const& path, int maxSidePx, std::vector<uint8_t>& out, int& w, int& h, bool& resized) {
@@ -55,8 +58,9 @@ namespace {
         auto ext = extension ? std::string(*extension) : std::string();
         for (auto& ch : ext) ch = (char)std::tolower((unsigned char)ch);
         auto type = CCImage::kFmtUnKnown;
-        if (ext == ".png") type = CCImage::kFmtPng;
-        else if (ext == ".jpg" || ext == ".jpeg") type = CCImage::kFmtJpg;
+        if (!ext.empty() && ext.front() == '.') ext.erase(ext.begin());
+        if (ext == "png") type = CCImage::kFmtPng;
+        else if (ext == "jpg" || ext == "jpeg") type = CCImage::kFmtJpg;
         // Android: file picker bisa memberi file tanpa/salah ekstensi, jadi isi file yang dipercaya
         {
             auto magic = sniffImageExt(asp::fs::Path(path));
@@ -410,7 +414,8 @@ void ImageOverlay::pickVideo() {
             std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
                 return (char)std::tolower(ch);
             });
-            if (ext.empty()) ext = ".mp4";
+            if (ext.empty()) ext = "mp4";
+            if (ext.front() != '.') ext.insert(ext.begin(), '.');
 
             auto nativeSource = fileutil::toStdPath(*selected);
             auto directory = Mod::get()->getSaveDir();
@@ -548,6 +553,12 @@ void ImageOverlay::setEnabled(bool on) {
             return;
         }
         if (!L.sprite) createSprite(L);
+        if (!L.sprite) {
+            L.s.enabled = false;
+            destroySprite(L);
+            save();
+            return;
+        }
         updateZ();
     } else {
         if (m_editMode) setEditMode(false);

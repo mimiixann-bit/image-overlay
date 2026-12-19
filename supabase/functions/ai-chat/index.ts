@@ -1,12 +1,40 @@
 import {
   corsHeaders,
   errorResponse,
-  getAuthenticatedUser,
   jsonResponse,
 } from "../_shared/http.ts";
 
 const maxMessageChars = 4000;
 const maxMessages = 20;
+
+async function consumeQuota(request: Request): Promise<boolean> {
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const address = request.headers.get("cf-connecting-ip") ??
+    request.headers.get("x-real-ip") ??
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (!serviceKey || !supabaseUrl || !address) return false;
+
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`${serviceKey}:${address}`),
+  );
+  const clientHash = Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/consume_ai_chat_quota`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${serviceKey}`,
+      apikey: serviceKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ p_client_hash: clientHash }),
+  });
+  if (!response.ok) return false;
+  return await response.json() === true;
+}
 
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
@@ -15,10 +43,9 @@ Deno.serve(async (request: Request) => {
   if (request.method !== "POST") return errorResponse("Method not allowed", 405);
 
   try {
-    // Chat is public to keep the in-game experience setup-free. Provider abuse
-    // should be controlled with a Supabase Edge Function rate limit and/or
-    // authentication before public deployment.
-    await getAuthenticatedUser(request);
+    if (!await consumeQuota(request)) {
+      return errorResponse("AI request limit reached or the service is not configured.", 429);
+    }
 
     const body = await request.json();
     if (
