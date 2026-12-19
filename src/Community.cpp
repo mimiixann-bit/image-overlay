@@ -259,7 +259,7 @@ void chat(std::vector<std::pair<std::string, std::string>> const& messages,
         request.post(trim(baseUrl()) + "/functions/v1/ai-chat"),
         [callback](web::WebResponse response) mutable {
             if (!response.ok()) {
-                callback(false, "AI is unavailable. Try again later.");
+                callback(false, authErrorMessage(response, "AI is unavailable. Try again later."));
                 return;
             }
             auto json = response.json();

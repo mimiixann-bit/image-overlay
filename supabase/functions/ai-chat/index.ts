@@ -7,6 +7,51 @@ import {
 const maxMessageChars = 4000;
 const maxMessages = 20;
 
+function valueAt(value: unknown, ...path: (string | number)[]): unknown {
+  let current = value;
+  for (const part of path) {
+    if (typeof part === "number") {
+      if (!Array.isArray(current)) return undefined;
+      current = current[part];
+    } else {
+      if (typeof current !== "object" || current === null || !(part in current)) {
+        return undefined;
+      }
+      current = (current as Record<string, unknown>)[part];
+    }
+  }
+  return current;
+}
+
+async function requestProvider(
+  name: string,
+  url: string,
+  init: RequestInit,
+  contentPaths: (string | number)[][],
+  failures: string[],
+): Promise<string | undefined> {
+  try {
+    const response = await fetch(url, init);
+    if (!response.ok) {
+      failures.push(`${name}: HTTP ${response.status}`);
+      console.error(`AI provider ${name} returned HTTP ${response.status}.`);
+      return undefined;
+    }
+
+    const result: unknown = await response.json();
+    for (const path of contentPaths) {
+      const content = valueAt(result, ...path);
+      if (typeof content === "string" && content.trim()) return content;
+    }
+    failures.push(`${name}: empty response`);
+    console.error(`AI provider ${name} returned no text.`);
+  } catch {
+    failures.push(`${name}: network error`);
+    console.error(`AI provider ${name} request failed.`);
+  }
+  return undefined;
+}
+
 async function consumeQuota(request: Request): Promise<boolean> {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -83,102 +128,114 @@ Deno.serve(async (request: Request) => {
       ...messages,
     ];
 
-    let content: unknown;
+    let content: string | undefined;
+    const failures: string[] = [];
     const openRouterKey = Deno.env.get("OPENROUTER_API_KEY");
     if (openRouterKey) {
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${openRouterKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://github.com/mimiixann-bit/image-overlay",
-          "X-Title": "Image Overlay",
+      content = await requestProvider(
+        "OpenRouter",
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${openRouterKey}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/mimiixann-bit/image-overlay",
+            "X-Title": "Image Overlay",
+          },
+          body: JSON.stringify({
+            model: "openrouter/free",
+            max_tokens: 1024,
+            messages: providerMessages,
+          }),
         },
-        body: JSON.stringify({
-          model: "openrouter/free",
-          max_tokens: 1024,
-          messages: providerMessages,
-        }),
-      });
-      if (response.ok) {
-        const result = await response.json();
-        content = result.choices?.[0]?.message?.content;
-      }
+        [["choices", 0, "message", "content"]],
+        failures,
+      );
     }
 
-    if (typeof content !== "string" || content.length === 0) {
+    if (!content) {
       const freeUrl = Deno.env.get("FREE_LLM_API_URL");
       const freeKey = Deno.env.get("FREE_LLM_API_KEY");
       if (freeUrl && freeKey) {
-        const response = await fetch(freeUrl, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${freeKey}`,
-            "Content-Type": "application/json",
+        content = await requestProvider(
+          "FreeLLMAPI",
+          freeUrl,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${freeKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: Deno.env.get("FREE_LLM_MODEL") || "free",
+              max_tokens: 1024,
+              messages: providerMessages,
+            }),
           },
-          body: JSON.stringify({
-            model: Deno.env.get("FREE_LLM_MODEL") || "free",
-            max_tokens: 1024,
-            messages: providerMessages,
-          }),
-        });
-        if (response.ok) {
-          const result = await response.json();
-          content = result.choices?.[0]?.message?.content ??
-            result.response ??
-            result.text;
-        }
+          [
+            ["choices", 0, "message", "content"],
+            ["response"],
+            ["text"],
+          ],
+          failures,
+        );
       }
     }
 
-    if (typeof content !== "string" || content.length === 0) {
+    if (!content) {
       const groqKey = Deno.env.get("GROQ_API_KEY");
       if (groqKey) {
-        const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${groqKey}`,
-            "Content-Type": "application/json",
+        content = await requestProvider(
+          "Groq",
+          "https://api.groq.com/openai/v1/chat/completions",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${groqKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: Deno.env.get("GROQ_MODEL") || "llama-3.3-70b-versatile",
+              max_tokens: 1024,
+              messages: providerMessages,
+            }),
           },
-          body: JSON.stringify({
-            model: Deno.env.get("GROQ_MODEL") || "llama-3.3-70b-versatile",
-            max_tokens: 1024,
-            messages: providerMessages,
-          }),
-        });
-        if (response.ok) {
-          const result = await response.json();
-          content = result.choices?.[0]?.message?.content;
-        }
+          [["choices", 0, "message", "content"]],
+          failures,
+        );
       }
     }
 
-    if (typeof content !== "string" || content.length === 0) {
+    if (!content) {
       const mistralKey = Deno.env.get("MISTRAL_API_KEY");
       if (mistralKey) {
-        const response = await fetch("https://api.mistral.ai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${mistralKey}`,
-            "Content-Type": "application/json",
+        content = await requestProvider(
+          "Mistral",
+          "https://api.mistral.ai/v1/chat/completions",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${mistralKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: Deno.env.get("MISTRAL_MODEL") || "mistral-small-latest",
+              max_tokens: 1024,
+              messages: providerMessages,
+            }),
           },
-          body: JSON.stringify({
-            model: Deno.env.get("MISTRAL_MODEL") || "mistral-small-latest",
-            max_tokens: 1024,
-            messages: providerMessages,
-          }),
-        });
-        if (response.ok) {
-          const result = await response.json();
-          content = result.choices?.[0]?.message?.content;
-        }
+          [["choices", 0, "message", "content"]],
+          failures,
+        );
       }
 
-      if (typeof content !== "string" || content.length === 0) {
+      if (!content) {
         const googleKey = Deno.env.get("GOOGLE_API_KEY");
         if (googleKey) {
           const model = Deno.env.get("GOOGLE_MODEL") || "gemini-2.0-flash";
-          const response = await fetch(
+          content = await requestProvider(
+            "Google",
             `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(googleKey)}`,
             {
               method: "POST",
@@ -195,17 +252,18 @@ Deno.serve(async (request: Request) => {
                 },
               }),
             },
+            [["candidates", 0, "content", "parts", 0, "text"]],
+            failures,
           );
-          if (response.ok) {
-            const result = await response.json();
-            content = result.candidates?.[0]?.content?.parts?.[0]?.text;
-          }
         }
       }
     }
 
-    if (typeof content !== "string" || content.length === 0) {
-      return errorResponse("The AI provider returned an empty response.", 502);
+    if (!content) {
+      const diagnostics = failures.length
+        ? ` Provider results: ${failures.join("; ")}.`
+        : " No AI provider is configured.";
+      return errorResponse(`AI could not respond.${diagnostics}`, 502);
     }
     return jsonResponse({ content });
   } catch (error) {
