@@ -55,6 +55,7 @@ Theme& theme() {
         t.glowAmt = std::clamp((int)m->getSavedValue<int64_t>("ui-glow-amt", 50), 0, 100);
         t.anim = m->getSavedValue<bool>("ui-anim", true);
         t.bounce = std::clamp((int)m->getSavedValue<int64_t>("ui-bounce", 60), 0, 100);
+        t.sakura = m->getSavedValue<bool>("ui-sakura", false);
     }
     return t;
 }
@@ -71,6 +72,7 @@ void saveTheme() {
     m->setSavedValue<int64_t>("ui-glow-amt", t.glowAmt);
     m->setSavedValue<bool>("ui-anim", t.anim);
     m->setSavedValue<int64_t>("ui-bounce", t.bounce);
+    m->setSavedValue<bool>("ui-sakura", t.sakura);
 }
 
 void resetTheme() {
@@ -478,6 +480,70 @@ void popIn(CCNode* node, float from) {
     if (b > 0.02f) a = CCEaseElasticOut::create(a, 0.62f - 0.34f * b);   // makin besar bounce, makin membal
     else a = CCEaseOut::create(a, 2.f);
     node->runAction(a);
+}
+
+SakuraEffect* SakuraEffect::create(CCSize size) {
+    auto ret = new SakuraEffect();
+    if (ret->initEffect(size)) {
+        ret->autorelease();
+        return ret;
+    }
+    CC_SAFE_DELETE(ret);
+    return nullptr;
+}
+
+bool SakuraEffect::initEffect(CCSize size) {
+    if (!CCNode::init() || size.width <= 0.f || size.height <= 0.f) return false;
+    m_bounds = size;
+    this->setContentSize(size);
+    this->setAnchorPoint({0.f, 0.f});
+
+    ccColor4B colors[] = {
+        {255, 190, 213, 205}, {255, 215, 225, 190},
+        {244, 163, 195, 205}, {255, 232, 237, 205}
+    };
+    for (int i = 0; i < 18; i++) {
+        auto shape = CCDrawNode::create();
+        CCPoint points[] = {
+            {-4.5f, -0.5f}, {-3.5f, 2.1f}, {-1.3f, 4.f}, {1.4f, 4.2f},
+            {4.1f, 2.4f}, {4.7f, 0.3f}, {3.1f, -2.4f}, {0.1f, -4.f}, {-2.8f, -3.f}
+        };
+        shape->drawPolygon(points, 9, pm(colors[i % 4]), 0.5f, pm({255, 255, 255, 55}));
+        drawLine(shape, {-2.5f, -1.5f}, {2.7f, 2.2f}, 0.6f, {255, 255, 255, 90});
+        this->addChild(shape);
+
+        Petal petal;
+        petal.node = shape;
+        petal.x = std::fmod(19.f + i * 79.f, size.width);
+        petal.y = std::fmod(13.f + i * 47.f, size.height);
+        petal.speed = 16.f + (i % 5) * 5.f;
+        petal.sway = 5.f + (i % 4) * 3.f;
+        petal.phase = i * 1.71f;
+        petal.rotation = (i * 43) % 360;
+        petal.spin = (i % 2 == 0 ? 1.f : -1.f) * (18.f + (i % 4) * 8.f);
+        petal.node->setPosition({petal.x, petal.y});
+        petal.node->setRotation(petal.rotation);
+        m_petals.push_back(petal);
+    }
+    this->scheduleUpdate();
+    return true;
+}
+
+void SakuraEffect::update(float dt) {
+    m_time += dt;
+    for (auto& petal : m_petals) {
+        petal.x += std::sin(m_time * 1.2f + petal.phase) * petal.sway * dt;
+        petal.y -= petal.speed * dt;
+        petal.rotation += petal.spin * dt;
+        if (petal.y < -6.f) {
+            petal.y = m_bounds.height + 6.f;
+            petal.x = std::fmod(petal.x + m_bounds.width * 0.37f, m_bounds.width);
+        }
+        if (petal.x < -6.f) petal.x = m_bounds.width + 6.f;
+        if (petal.x > m_bounds.width + 6.f) petal.x = -6.f;
+        petal.node->setPosition({petal.x, petal.y});
+        petal.node->setRotation(petal.rotation);
+    }
 }
 
 // ===================== HudText =====================

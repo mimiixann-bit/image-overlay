@@ -1,10 +1,13 @@
 // Image Overlay - dibuat oleh mimiixann
 #include <Geode/Geode.hpp>
+#include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
 #ifndef GEODE_IS_IOS
 #include <Geode/modify/CCMouseDispatcher.hpp>
 #endif
 #include <Geode/ui/BasedButtonSprite.hpp>
+#include "CustomBackground.hpp"
 #include "ImageOverlay.hpp"
 #include "CropPopup.hpp"
 #include "Lang.hpp"
@@ -17,6 +20,7 @@ using namespace geode::prelude;
 class $modify(OverlayMenu, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
+        custombg::applyMenuBackground(this);
         ImageOverlay::get()->restoreIfNeeded();
         FloatingBall::refresh();
 
@@ -32,6 +36,22 @@ class $modify(OverlayMenu, MenuLayer) {
         return true;
     }
     void onOverlay(CCObject*) { OverlayPopup::toggle(); }
+};
+
+class $modify(OverlayPlayLayer, PlayLayer) {
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
+        custombg::applyLevelBackground(this);
+        return true;
+    }
+};
+
+class $modify(OverlayEditorLayer, LevelEditorLayer) {
+    bool init(GJGameLevel* level, bool noUI) {
+        if (!LevelEditorLayer::init(level, noUI)) return false;
+        custombg::applyLevelBackground(this);
+        return true;
+    }
 };
 
 // scroll mouse (PC): memperbesar/memperkecil saat Mode Edit atau kuas aktif

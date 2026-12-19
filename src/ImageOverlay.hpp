@@ -2,6 +2,7 @@
 #include <Geode/Geode.hpp>
 #include "Ui.hpp"
 #include <Geode/ui/Notification.hpp>
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -105,7 +106,11 @@ public:
     bool setEditMode(bool on);
     bool editMode() const { return m_editMode; }
     bool editContext() const { return m_editMode || m_keyUsers > 0 || m_cropEditing; }
-    void addKeyUser(int d) { m_keyUsers += d; if (m_keyUsers < 0) m_keyUsers = 0; }
+    void addKeyUser(int d) {
+        int previous = m_keyUsers;
+        m_keyUsers = std::max(0, m_keyUsers + d);
+        if (previous != m_keyUsers) updateZ();
+    }
     void dragBy(CCPoint delta);
     void pinch(float ratio, float rotateDeg);
     void scaleBy(float factor);

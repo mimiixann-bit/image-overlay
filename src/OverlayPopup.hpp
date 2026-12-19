@@ -6,7 +6,7 @@ using namespace geode::prelude;
 
 class OverlayPopup : public Popup {
 protected:
-    static constexpr int kTabs = 5;
+    static constexpr int kTabs = 6;
     CCNode* m_pages[kTabs] = {};
     std::vector<CCMenuItem*> m_pageItems[kTabs];
     CCMenuItemToggler* m_tabs[kTabs] = {};
@@ -29,6 +29,8 @@ protected:
     ui::Label* m_fileLabel = nullptr;
     ui::Label* m_statusLabel = nullptr;
     ui::Label* m_layerLabel = nullptr;
+    ui::Label* m_menuBackgroundStatus = nullptr;
+    ui::Label* m_levelBackgroundStatus = nullptr;
     ui::Slider* m_sliders[6] = {};
     ui::Label* m_valueLabels[6] = {};
     CCMenuItemToggler* m_enableToggle = nullptr;
@@ -46,6 +48,7 @@ protected:
     CCMenuItem* addButton(int page, std::string const& text, ui::Style style, SEL_MenuHandler cb, float x, float y, float w = 108.f, float h = 28.f);
     void switchTab(int t);
     void buildSettings();
+    void buildBackgrounds();
     CCMenuItem* addSubButton(int sub, std::string const& text, ui::Style style, SEL_MenuHandler cb, float x, float y, float w, float h);
     CCMenuItemToggler* addSubToggle(int sub, std::string const& text, SEL_MenuHandler cb, float x, float y, float maxW);
     void addSetRow(int sub, int idx, char const* name, float y);
@@ -59,6 +62,10 @@ protected:
     void onTarget(CCObject*);
     void onHexApply(CCObject*);
     void onPalette(CCObject*);
+    void onPickMenuBackground(CCObject*);
+    void onPickLevelBackground(CCObject*);
+    void onClearMenuBackground(CCObject*);
+    void onClearLevelBackground(CCObject*);
     void onResetTheme(CCObject*);
     void onGlowToggle(CCObject*);
     void onAnimToggle(CCObject*);

@@ -1,5 +1,6 @@
 #include "OverlayPopup.hpp"
 #include "CropPopup.hpp"
+#include "CustomBackground.hpp"
 #include "FloatingBall.hpp"
 #include "ImageOverlay.hpp"
 #include "Lang.hpp"
@@ -18,15 +19,17 @@ namespace {
         ccColor3B panel;
         ccColor3B text;
         ccColor3B swatches[3];
+        bool sakura;
     };
 
     Palette const kPalettes[] = {
-        {"Prism",        {222, 107, 178}, {30, 22, 43}, {255, 245, 252}, {{255, 104, 132}, {255, 221, 110}, {119, 170, 255}}},
-        {"Daybreak",     {111, 190, 242}, {25, 31, 48}, {247, 246, 255}, {{111, 190, 242}, {241, 164, 196}, {255, 255, 255}}},
-        {"Cloudburst",   {93, 210, 218},  {20, 35, 46}, {238, 252, 255}, {{115, 193, 255}, {114, 232, 214}, {231, 248, 255}}},
-        {"Neon garden",  {176, 142, 255}, {29, 26, 43}, {249, 246, 255}, {{255, 224, 105}, {255, 255, 255}, {176, 142, 255}}},
-        {"Coral reef",   {255, 135, 120}, {42, 27, 34}, {255, 243, 239}, {{255, 128, 96}, {255, 177, 128}, {255, 218, 230}}},
-        {"Moonlight",    {171, 148, 255}, {24, 27, 45}, {240, 243, 255}, {{230, 120, 173}, {171, 148, 255}, {104, 190, 255}}},
+        {"Prism",        {222, 107, 178}, {30, 22, 43}, {255, 245, 252}, {{255, 104, 132}, {255, 221, 110}, {119, 170, 255}}, false},
+        {"Daybreak",     {111, 190, 242}, {25, 31, 48}, {247, 246, 255}, {{111, 190, 242}, {241, 164, 196}, {255, 255, 255}}, false},
+        {"Cloudburst",   {93, 210, 218},  {20, 35, 46}, {238, 252, 255}, {{115, 193, 255}, {114, 232, 214}, {231, 248, 255}}, false},
+        {"Neon garden",  {176, 142, 255}, {29, 26, 43}, {249, 246, 255}, {{255, 224, 105}, {255, 255, 255}, {176, 142, 255}}, false},
+        {"Coral reef",   {255, 135, 120}, {42, 27, 34}, {255, 243, 239}, {{255, 128, 96}, {255, 177, 128}, {255, 218, 230}}, false},
+        {"Moonlight",    {171, 148, 255}, {24, 27, 45}, {240, 243, 255}, {{230, 120, 173}, {171, 148, 255}, {104, 190, 255}}, false},
+        {"Sakura",       {245, 151, 190}, {43, 27, 42}, {255, 241, 248}, {{255, 190, 213}, {255, 232, 239}, {226, 164, 203}}, true},
     };
 
     bool sameColor(ccColor3B a, ccColor3B b) {
@@ -35,11 +38,12 @@ namespace {
 
     bool paletteSelected(Palette const& p) {
         auto const& t = ui::theme();
-        return sameColor(t.accent, p.accent) && sameColor(t.panel, p.panel) && sameColor(t.text, p.text);
+        return sameColor(t.accent, p.accent) && sameColor(t.panel, p.panel) &&
+            sameColor(t.text, p.text) && t.sakura == p.sakura;
     }
 
     CCNode* paletteNode(Palette const& p, bool selected) {
-        constexpr float w = 112.f, h = 46.f;
+        constexpr float w = 112.f, h = 40.f;
         auto root = CCNode::create();
         root->setContentSize({w, h});
         root->setAnchorPoint({0.5f, 0.5f});
@@ -48,13 +52,13 @@ namespace {
             selected ? 1.5f : 1.f, selected ? ui::kAccent() : ui::kLine()));
         auto label = ui::Label::create(lang::tr(p.name), 10.5f, ui::kText(), w - 18.f, ui::Align::Left, true);
         label->setAnchorPoint({0.f, 0.5f});
-        label->setPosition({9.f, 32.f});
+        label->setPosition({9.f, 27.f});
         root->addChild(label);
         for (int i = 0; i < 3; i++) {
             auto color = p.swatches[i];
             auto swatch = ui::roundRect({18.f, 7.f}, 3.5f, {color.r, color.g, color.b, 255},
                 0.5f, {255, 255, 255, 55});
-            swatch->setPosition({10.f + i * 34.f, 9.f});
+            swatch->setPosition({10.f + i * 34.f, 6.f});
             root->addChild(swatch);
         }
         return root;
@@ -145,6 +149,9 @@ bool OverlayPopup::init() {
     auto card = ui::roundRect({W - 24.f, 182.f}, ui::rad(182.f, 22.f), {255, 255, 255, 9}, 1.f, ui::kLine());
     card->setPosition({12.f, 8.f});
     m_mainLayer->addChild(card, -9);
+    if (ui::theme().sakura && ui::theme().anim) {
+        m_mainLayer->addChild(ui::SakuraEffect::create(size), -8);
+    }
 
     auto title = ui::Label::create("Image Overlay", 16.f, ui::kText(), 0.f, ui::Align::Left, true);
     title->setAnchorPoint({0.f, 0.5f});
@@ -169,12 +176,12 @@ bool OverlayPopup::init() {
     m_buttonMenu->addChild(closeBtn);
 
     // ---- tab ----
-    char const* tabNames[kTabs] = {"Image", "Adjust", "Display", "Settings", "Info"};
+    char const* tabNames[kTabs] = {"Image", "Adjust", "Display", "Settings", "Backdrop", "Info"};
     for (int i = 0; i < kTabs; i++) {
         auto txt = lang::tr(tabNames[i]);
-        m_tabs[i] = CCMenuItemToggler::create(ui::tabNode(txt, 70.f, 26.f, false, 11.f), ui::tabNode(txt, 70.f, 26.f, true, 11.f), this, menu_selector(OverlayPopup::onTab));
+        m_tabs[i] = CCMenuItemToggler::create(ui::tabNode(txt, 58.f, 26.f, false, 10.5f), ui::tabNode(txt, 58.f, 26.f, true, 10.5f), this, menu_selector(OverlayPopup::onTab));
         m_tabs[i]->setTag(i);
-        m_tabs[i]->setPosition({size.width / 2.f + (i - 2.f) * 76.f, H - 59.f});
+        m_tabs[i]->setPosition({size.width * (i + 0.5f) / kTabs, H - 59.f});
         m_buttonMenu->addChild(m_tabs[i]);
         m_pages[i] = CCNode::create();
         m_mainLayer->addChild(m_pages[i]);
@@ -235,7 +242,10 @@ bool OverlayPopup::init() {
     // ===== Tab 3: Settings =====
     this->buildSettings();
 
-    // ===== Tab 4: Info =====
+    // ===== Tab 4: Custom backgrounds =====
+    this->buildBackgrounds();
+
+    // ===== Tab 5: Info =====
     auto info = ui::Label::create(lang::tr("All shortcuts can be changed in the mod settings.\nOpen menu: K key (PC) or the floating ball (phone).\nEdit Mode: F8, then drag with finger or mouse,\npinch or mouse wheel to resize.\nBrackets [ ] change the size by default."),
         11.f, ui::kText(), size.width - 48.f);
     info->setAnchorPoint({0.f, 1.f});
@@ -244,13 +254,13 @@ bool OverlayPopup::init() {
         float ih = info->getContentSize().height;
         if (ih > 84.f) info->setScale(84.f / ih);
     }
-    m_pages[4]->addChild(info);
+    m_pages[5]->addChild(info);
 
     auto langTitle = ui::Label::create(lang::tr("Language:"), 12.f, ui::kSubtext(), 0.f, ui::Align::Left, true);
     langTitle->setAnchorPoint({0.f, 0.5f});
     langTitle->setPosition({24.f, 90.f});
     langTitle->fitWidth(200.f);
-    m_pages[4]->addChild(langTitle);
+    m_pages[5]->addChild(langTitle);
 
     char const* langLabels[5] = {"English", "Indonesia", "Español", "Português", "Русский"};
     float lx[5] = {76.f, 200.f, 324.f, 138.f, 262.f};
@@ -262,7 +272,7 @@ bool OverlayPopup::init() {
         btn->setTag(i);
         btn->setPosition({lx[i], lyPos[i]});
         m_buttonMenu->addChild(btn);
-        m_pageItems[4].push_back(btn);
+        m_pageItems[5].push_back(btn);
     }
 
     mgr->addKeyUser(1);
@@ -274,6 +284,46 @@ bool OverlayPopup::init() {
     if (!s_skipAnim) ui::popIn(m_mainLayer);
     s_skipAnim = false;
     return true;
+}
+
+void OverlayPopup::buildBackgrounds() {
+    auto addRow = [this](char const* title, float centerY, ui::Label*& status,
+                         SEL_MenuHandler choose, SEL_MenuHandler clear) {
+        auto card = ui::roundRect({368.f, 56.f}, ui::rad(56.f, 12.f), ui::kSurface(), 1.f, ui::kLine());
+        card->setPosition({16.f, centerY - 28.f});
+        m_pages[4]->addChild(card);
+
+        auto label = ui::Label::create(lang::tr(title), 12.f, ui::kText(), 160.f, ui::Align::Left, true);
+        label->setAnchorPoint({0.f, 0.5f});
+        label->setPosition({28.f, centerY + 13.f});
+        m_pages[4]->addChild(label);
+
+        status = ui::Label::create("", 10.5f, ui::kSubtext(), 160.f);
+        status->setAnchorPoint({0.f, 0.5f});
+        status->setPosition({28.f, centerY - 9.f});
+        m_pages[4]->addChild(status);
+
+        this->addButton(4, lang::tr("Choose"), ui::Style::Primary, choose, 260.f, centerY, 88.f, 25.f);
+        this->addButton(4, lang::tr("Clear"), ui::Style::Ghost, clear, 350.f, centerY, 58.f, 25.f);
+    };
+
+    auto heading = ui::Label::create(lang::tr("Separate images for menu and gameplay"), 11.f, ui::kSubtext());
+    heading->setAnchorPoint({0.f, 0.5f});
+    heading->fitWidth(352.f);
+    heading->setPosition({24.f, 175.f});
+    m_pages[4]->addChild(heading);
+
+    addRow("Main menu", 132.f, m_menuBackgroundStatus,
+        menu_selector(OverlayPopup::onPickMenuBackground),
+        menu_selector(OverlayPopup::onClearMenuBackground));
+    addRow("Gameplay", 66.f, m_levelBackgroundStatus,
+        menu_selector(OverlayPopup::onPickLevelBackground),
+        menu_selector(OverlayPopup::onClearLevelBackground));
+
+    auto note = ui::Label::create(lang::tr("Images are fitted to fill the screen."), 10.f, ui::kSubtext());
+    note->fitWidth(352.f);
+    note->setPosition({200.f, 22.f});
+    m_pages[4]->addChild(note);
 }
 
 void OverlayPopup::addSliderRow(int page, int idx, char const* name, float y) {
@@ -480,12 +530,12 @@ void OverlayPopup::buildSettings() {
 
     auto paletteHint = ui::Label::create(lang::tr("Choose a palette"), 11.f, ui::kSubtext());
     paletteHint->setAnchorPoint({0.f, 0.5f});
-    paletteHint->setPosition({24.f, 151.f});
+    paletteHint->setPosition({24.f, 159.f});
     m_subPages[1]->addChild(paletteHint);
     for (int i = 0; i < (int)std::size(kPalettes); i++) {
         auto item = ui::makeItem(paletteNode(kPalettes[i], paletteSelected(kPalettes[i])), this, menu_selector(OverlayPopup::onPalette));
         item->setTag(i);
-        item->setPosition({68.f + (i % 3) * 132.f, i < 3 ? 112.f : 54.f});
+        item->setPosition({68.f + (i % 3) * 132.f, 123.f - (i / 3) * 45.f});
         m_buttonMenu->addChild(item);
         m_subItems[1].push_back(item);
     }
@@ -577,7 +627,24 @@ void OverlayPopup::onPalette(CCObject* sender) {
     t.accent = p.accent;
     t.panel = p.panel;
     t.text = p.text;
+    t.sakura = p.sakura;
     this->scheduleRebuild();
+}
+
+void OverlayPopup::onPickMenuBackground(CCObject*) {
+    custombg::pickMenuBackground();
+}
+
+void OverlayPopup::onPickLevelBackground(CCObject*) {
+    custombg::pickLevelBackground();
+}
+
+void OverlayPopup::onClearMenuBackground(CCObject*) {
+    custombg::clearMenuBackground();
+}
+
+void OverlayPopup::onClearLevelBackground(CCObject*) {
+    custombg::clearLevelBackground();
 }
 
 void OverlayPopup::onResetTheme(CCObject*) {
@@ -651,6 +718,12 @@ void OverlayPopup::syncUI() {
     m_hideEditorToggle->toggle(mgr->hideInEditor());
     m_statusLabel->setString(lang::trf("Ratio: {}  |  Crop: {}",
         lang::tr(mgr->ratioName()), lang::tr(mgr->hasCrop() ? "on" : "none")).c_str());
+    if (m_menuBackgroundStatus) {
+        m_menuBackgroundStatus->setString(lang::tr(custombg::hasMenuBackground() ? "Custom image active" : "Using Geometry Dash background").c_str());
+    }
+    if (m_levelBackgroundStatus) {
+        m_levelBackgroundStatus->setString(lang::tr(custombg::hasLevelBackground() ? "Custom image active" : "Using Geometry Dash background").c_str());
+    }
 }
 
 void OverlayPopup::applySlider(int i, float t) {

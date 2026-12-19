@@ -2,6 +2,7 @@
 #include <Geode/Geode.hpp>
 #include <functional>
 #include <string>
+#include <vector>
 #include "TextRaster.hpp"
 using namespace geode::prelude;
 
@@ -21,6 +22,7 @@ namespace ui {
         int glowAmt = 50;      // 0..100
         bool anim = true;
         int bounce = 60;       // 0..100
+        bool sakura = false;
     };
     Theme& theme();
     void saveTheme();
@@ -76,6 +78,23 @@ namespace ui {
     CCNode* ballIcon(float radius);                                   // ikon bola melayang
     CCMenuItemSpriteExtra* makeItem(CCNode* spr, CCObject* target, SEL_MenuHandler cb);
     void popIn(CCNode* node, float from = -1.f);                      // animasi muncul/lepas (bouncy/halus sesuai tema)
+
+    class SakuraEffect : public CCNode {
+    public:
+        static SakuraEffect* create(CCSize size);
+    protected:
+        struct Petal {
+            CCNode* node = nullptr;
+            float x = 0.f, y = 0.f;
+            float speed = 0.f, sway = 0.f, phase = 0.f;
+            float rotation = 0.f, spin = 0.f;
+        };
+        bool initEffect(CCSize size);
+        void update(float dt) override;
+        CCSize m_bounds;
+        float m_time = 0.f;
+        std::vector<Petal> m_petals;
+    };
 
     // teks dengan latar kapsul transparan (untuk HUD di atas level/editor), ukuran mengikuti isi
     class HudText : public CCNode {

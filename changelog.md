@@ -1,6 +1,9 @@
 # Unreleased
-- Added six one-click color palettes with discreet names, color previews, and a spectrum accent in the menu header.
+- Added seven one-click color palettes with discreet names, color previews, and a spectrum accent in the menu header.
 - Added palette labels in all supported languages while keeping custom RGB and hex color controls.
+- Added a Sakura theme with animated falling petals.
+- Added separate custom PNG/JPEG backdrops for the main menu and gameplay, with controls to choose or clear each image.
+- Kept overlay controls visible and responsive while the popup is open.
 
 # v1.4.1
 - New Settings tab: choose the menu colors (RGB sliders or a hex code), roundness 1-100, glow effect and bouncy/smooth animations. Everything is saved

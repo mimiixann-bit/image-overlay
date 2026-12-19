@@ -306,8 +306,9 @@ void ImageOverlay::tick() {
 }
 
 void ImageOverlay::updateZ() {
+    int base = m_keyUsers > 0 ? -1000 : 100000;
     for (size_t i = 0; i < m_layers.size(); i++)
-        if (m_layers[i]->sprite) m_layers[i]->sprite->setZOrder(100000 + (int)i);
+        if (m_layers[i]->sprite) m_layers[i]->sprite->setZOrder(base + (int)i);
 }
 
 void ImageOverlay::changed() {
