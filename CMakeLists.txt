@@ -1,7 +1,16 @@
 cmake_minimum_required(VERSION 3.21)
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR IOS)
-    set(CMAKE_OSX_SYSROOT "iphoneos" CACHE STRING "" FORCE)
-    set(CMAKE_APPLE_ARCH_SYSROOTS "iphoneos" CACHE STRING "" FORCE)
+    execute_process(
+        COMMAND xcrun --sdk iphoneos --show-sdk-path
+        OUTPUT_VARIABLE IOS_SDKROOT
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE IOS_SDKROOT_RESULT
+    )
+    if (NOT "${IOS_SDKROOT_RESULT}" STREQUAL "0" OR IOS_SDKROOT STREQUAL "")
+        message(FATAL_ERROR "Unable to locate the iPhoneOS SDK using xcrun.")
+    endif()
+    set(CMAKE_OSX_SYSROOT "${IOS_SDKROOT}" CACHE STRING "" FORCE)
+    set(CMAKE_APPLE_ARCH_SYSROOTS "${IOS_SDKROOT}" CACHE STRING "" FORCE)
     set(HAS_NULLPTR_WARNING FALSE CACHE BOOL "" FORCE)
 endif()
 set(CMAKE_CXX_STANDARD 23)
