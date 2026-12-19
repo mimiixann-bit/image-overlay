@@ -47,3 +47,9 @@ Chat mencoba OpenRouter free terlebih dahulu, lalu FreeLLMAPI bila endpoint/key 
 Setelah setup backend, buka **Gallery** di mod. Project URL sudah terisi sebagai default; masukkan `anon`/publishable key dari **Project Settings → API**, lalu tekan **Connect**. URL dan key tersebut adalah konfigurasi client publik dan disimpan lokal pada data mod; jangan masukkan service-role/provider secret. Endpoint chat dibentuk otomatis sebagai `/functions/v1/ai-chat` dari Project URL. Email/password, Browse, dan upload dikerjakan dari menu yang sama.
 
 Project Supabase harus dibuat oleh pemilik. Jalankan setup dengan Project Ref dari project yang memang ingin dipakai.
+
+## Email confirmation dan website
+
+Email signup diarahkan ke `https://mimiixann-bit.github.io/image-overlay/confirmed.html`. Halaman GitHub Pages berada di folder `docs/`; aktifkan melalui repository **Settings → Pages → Build and deployment → Deploy from a branch**, pilih `main` dan folder `/docs`. URL redirect harus tetap terdaftar pada Auth URL Configuration di Supabase.
+
+Template bawaan dapat tetap menampilkan pengirim `Supabase Auth`. Mengubah nama/alamat pengirim menjadi Image Overlay memerlukan SMTP khusus dengan domain pengirim yang diverifikasi. Pada project Supabase Free yang dibuat setelah 3 Juni 2026, template email juga tidak dapat dikustomisasi selama masih memakai layanan email bawaan. Jangan gunakan alamat pengirim yang bukan milik Anda.

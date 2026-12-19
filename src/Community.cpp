@@ -198,11 +198,12 @@ void registerAccount(std::string const& email, std::string const& password, Resu
     body["email"] = matjson::Value(trim(email));
     body["password"] = matjson::Value(password);
 
+    auto confirmationPage = "https://mimiixann-bit.github.io/image-overlay/confirmed.html";
     s_loginTask->spawn(
         web::WebRequest()
             .header("apikey", anonKey())
             .bodyJSON(body)
-            .post(trim(baseUrl()) + "/auth/v1/signup"),
+            .post(trim(baseUrl()) + "/auth/v1/signup?redirect_to=" + urlEncode(confirmationPage)),
         [callback](web::WebResponse response) mutable {
             if (!response.ok()) {
                 callback(false, authErrorMessage(

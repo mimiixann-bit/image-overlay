@@ -1,5 +1,9 @@
 project_id = "image-overlay-community"
 
+[auth]
+site_url = "https://mimiixann-bit.github.io/image-overlay"
+additional_redirect_urls = ["https://mimiixann-bit.github.io/image-overlay/confirmed.html"]
+
 [functions.ai-chat]
 verify_jwt = false
 
