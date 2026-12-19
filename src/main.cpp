@@ -1,7 +1,9 @@
 // Image Overlay - dibuat oleh mimiixann
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#ifndef GEODE_IS_IOS
 #include <Geode/modify/CCMouseDispatcher.hpp>
+#endif
 #include <Geode/ui/BasedButtonSprite.hpp>
 #include "ImageOverlay.hpp"
 #include "CropPopup.hpp"
@@ -33,6 +35,7 @@ class $modify(OverlayMenu, MenuLayer) {
 };
 
 // scroll mouse (PC): memperbesar/memperkecil saat Mode Edit atau kuas aktif
+#ifndef GEODE_IS_IOS
 class $modify(OverlayScroll, CCMouseDispatcher) {
     bool dispatchScrollMSG(float y, float x) {
         auto m = ImageOverlay::get();
@@ -47,6 +50,7 @@ class $modify(OverlayScroll, CCMouseDispatcher) {
         return CCMouseDispatcher::dispatchScrollMSG(y, x);
     }
 };
+#endif
 
 namespace {
     enum class Ctx { Global, Edit, EditOrBrush, Brush };
