@@ -10,8 +10,9 @@
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
+#include <fstream>
+#include <optional>
 
 namespace custombg {
 namespace {
@@ -42,14 +43,29 @@ namespace {
         return name.empty() ? asp::fs::Path() : Mod::get()->getSaveDir() / name;
     }
 
-    std::string fileName(asp::fs::Path const& path, bool menu) {
-        auto extension = path.extension().value_or(".png");
-        std::string ext(extension);
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
-            return (char)std::tolower(ch);
-        });
-        if (ext != ".png" && ext != ".jpg" && ext != ".jpeg") return "";
-        return fmt::format("custom-{}-background{}", menu ? "menu" : "level", ext);
+    std::optional<std::string> detectImageExtension(asp::fs::Path const& path) {
+        auto nativePath = fileutil::toStdPath(path);
+        if (!nativePath) return std::nullopt;
+        std::ifstream stream(*nativePath, std::ios::binary);
+        if (!stream) {
+            log::error("Could not read custom background '{}'", path.string());
+            return std::nullopt;
+        }
+
+        unsigned char signature[8] = {};
+        stream.read(reinterpret_cast<char*>(signature), sizeof(signature));
+        auto bytesRead = stream.gcount();
+        if (bytesRead >= 8 &&
+            signature[0] == 0x89 && signature[1] == 'P' &&
+            signature[2] == 'N' && signature[3] == 'G' &&
+            signature[4] == 0x0D && signature[5] == 0x0A &&
+            signature[6] == 0x1A && signature[7] == 0x0A) {
+            return ".png";
+        }
+        if (bytesRead >= 2 && signature[0] == 0xFF && signature[1] == 0xD8) {
+            return ".jpg";
+        }
+        return std::string();
     }
 
     void removeSavedFile(std::string const& name) {
@@ -63,11 +79,16 @@ namespace {
     }
 
     void setBackground(asp::fs::Path const& source, bool menu) {
-        auto name = fileName(source, menu);
-        if (name.empty()) {
+        auto extension = detectImageExtension(source);
+        if (!extension) {
+            lang::alert(lang::tr("Error"), lang::tr("Image could not be read"));
+            return;
+        }
+        if (extension->empty()) {
             lang::alert(lang::tr("Unsupported image"), lang::tr("Choose a PNG or JPEG image."));
             return;
         }
+        auto name = fmt::format("custom-{}-background{}", menu ? "menu" : "level", *extension);
         auto destination = Mod::get()->getSaveDir() / name;
         auto nativeSource = fileutil::toStdPath(source);
         auto nativeDestination = fileutil::toStdPath(destination);
