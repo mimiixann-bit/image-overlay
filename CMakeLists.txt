@@ -27,6 +27,17 @@ if (MSVC)
     set_source_files_properties(src/ImageOverlay.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
+find_path(FFMPEG_MODULE_DIR NAMES FindFFMPEG.cmake
+    PATHS ${CMAKE_PREFIX_PATH}
+    PATH_SUFFIXES share/ffmpeg
+)
+if (FFMPEG_MODULE_DIR)
+    list(PREPEND CMAKE_MODULE_PATH "${FFMPEG_MODULE_DIR}")
+endif()
+find_package(FFMPEG REQUIRED)
+target_include_directories(${PROJECT_NAME} PRIVATE ${FFMPEG_INCLUDE_DIRS})
+target_link_directories(${PROJECT_NAME} PRIVATE ${FFMPEG_LIBRARY_DIRS})
+target_link_libraries(${PROJECT_NAME} ${FFMPEG_LIBRARIES})
 if (NOT DEFINED ENV{GEODE_SDK})
     message(FATAL_ERROR "Unable to find Geode SDK! Set GEODE_SDK env var.")
 endif()

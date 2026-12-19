@@ -37,6 +37,8 @@ protected:
     CCMenuItemToggler* m_flipXToggle = nullptr;
     CCMenuItemToggler* m_flipYToggle = nullptr;
     CCMenuItemToggler* m_bgToggle = nullptr;
+    CCMenuItem* m_bgQualityButton = nullptr;
+    ui::Label* m_bgQualityLabel = nullptr;
     CCMenuItemToggler* m_ballToggle = nullptr;
     CCMenuItemToggler* m_hideLevelToggle = nullptr;
     CCMenuItemToggler* m_hideEditorToggle = nullptr;
@@ -74,10 +76,12 @@ protected:
     void onTab(CCObject*);
     void applySlider(int idx, float t);
     void onPick(CCObject*);
+    void onPickVideo(CCObject*);
     void onEnable(CCObject*);
     void onFlipX(CCObject*);
     void onFlipY(CCObject*);
     void onBg(CCObject*);
+    void onBgQuality(CCObject*);
     void onBall(CCObject*);
     void onHideLevel(CCObject*);
     void onHideEditor(CCObject*);

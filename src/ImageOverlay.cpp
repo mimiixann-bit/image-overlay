@@ -40,6 +40,16 @@ namespace {
         return "";
     }
 
+    bool isVideoFile(std::string const& file) {
+        auto extension = asp::fs::Path(file).extension();
+        if (!extension) return false;
+        std::string ext(*extension);
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
+            return (char)std::tolower(ch);
+        });
+        return ext == ".mp4" || ext == ".mov" || ext == ".m4v";
+    }
+
     bool decodeFile(std::string const& path, int maxSidePx, std::vector<uint8_t>& out, int& w, int& h, bool& resized) {
         auto extension = asp::fs::Path(path).extension();
         auto ext = extension ? std::string(*extension) : std::string();
@@ -138,6 +148,11 @@ namespace {
         return size;
     }
 
+    uint64_t cutCacheKey(Layer const& layer) {
+        auto path = Mod::get()->getSaveDir() / layer.s.file;
+        return fileSize(path) ^ (0x9E3779B97F4A7C15ULL * (static_cast<uint64_t>(layer.s.bgQuality) + 1));
+    }
+
     void removeFile(asp::fs::PathView p) {
         auto nativePath = fileutil::toStdPath(p);
         if (!nativePath) return;
@@ -198,6 +213,8 @@ void ImageOverlay::readState(OverlayState& s, std::string const& p) {
     s.flipY     = m->getSavedValue<bool>(p + "flipy", false);
     s.file      = m->getSavedValue<std::string>(p + "file", "");
     s.bgRemove  = m->getSavedValue<bool>(p + "bgremove", false);
+    s.bgQuality = static_cast<BackgroundQuality>(std::clamp(
+        m->getSavedValue<int>(p + "bgquality", static_cast<int>(BackgroundQuality::Balanced)), 0, 2));
     s.bgTransp  = m->getSavedValue<int>(p + "bgtransp", 100);
     s.ratioMode = m->getSavedValue<int>(p + "ratio", 0);
     s.crop[0]   = m->getSavedValue<float>(p + "cropL", 0.f);
@@ -218,6 +235,7 @@ void ImageOverlay::writeState(OverlayState const& s, std::string const& p) {
     m->setSavedValue(p + "flipy", s.flipY);
     m->setSavedValue(p + "file", s.file);
     m->setSavedValue(p + "bgremove", s.bgRemove);
+    m->setSavedValue(p + "bgquality", static_cast<int>(s.bgQuality));
     m->setSavedValue(p + "bgtransp", s.bgTransp);
     m->setSavedValue(p + "ratio", s.ratioMode);
     m->setSavedValue(p + "cropL", s.crop[0]);
@@ -298,6 +316,20 @@ void ImageOverlay::tick() {
             reorder = true;
         }
         if (L->sprite->isVisible() != vis) L->sprite->setVisible(vis);
+        if (L->videoPlayer) {
+            video::Frame frame;
+            if (L->videoPlayer->takeFrame(frame)) {
+                if (frame.width != L->w || frame.height != L->h) {
+                    log::warn("Video '{}' changed dimensions; clearing its brush mask", L->s.file);
+                    L->brush.clear();
+                    L->cut.clear();
+                }
+                L->px = std::move(frame.rgba);
+                L->w = frame.width;
+                L->h = frame.height;
+                applyTexture(*L);
+            }
+        }
     }
     if (reorder) updateZ();
     if (m_note && m_note->getParent() && m_note->getZOrder() != 100800) {
@@ -338,14 +370,80 @@ void ImageOverlay::pickImage() {
     );
 }
 
+void ImageOverlay::pickVideo() {
+    static auto* s_pickTask = new async::TaskHolder<file::PickResult>();
+    file::FilePickOptions opts;
+    opts.filters.push_back({"Videos", {"*.mp4", "*.mov", "*.m4v"}});
+    s_pickTask->spawn(
+        file::pick(file::PickMode::OpenFile, opts),
+        [](file::PickResult result) {
+            if (!result.isOk()) {
+                log::error("Could not open video picker: {}", result.unwrapErr());
+                lang::alert(lang::tr("Error"), lang::tr("Could not open the video picker."));
+                return;
+            }
+            auto selected = result.unwrap();
+            if (!selected || selected->empty()) return;
+
+            auto mgr = ImageOverlay::get();
+            auto& layer = mgr->cur();
+            int id = layer.id;
+            int token = ++layer.importJob;
+            auto extension = selected->extension().value_or("");
+            std::string ext(extension);
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
+                return (char)std::tolower(ch);
+            });
+            if (ext != ".mp4" && ext != ".mov" && ext != ".m4v") {
+                lang::alert(lang::tr("Unsupported video"), lang::tr("Choose an MP4, MOV, or M4V video."));
+                return;
+            }
+
+            auto nativeSource = fileutil::toStdPath(*selected);
+            auto directory = Mod::get()->getSaveDir();
+            auto name = fmt::format("overlay{}-video-{}{}", id, token, ext);
+            auto tempName = fmt::format("overlay{}-video-{}.tmp", id, token);
+            auto nativeDestination = fileutil::toStdPath(directory / name);
+            auto nativeTemporary = fileutil::toStdPath(directory / tempName);
+            if (!nativeSource || !nativeDestination || !nativeTemporary) {
+                lang::alert(lang::tr("Error"), lang::tr("Could not copy the video."));
+                return;
+            }
+
+            mgr->m_videoJobs++;
+            mgr->showVideoNote();
+            auto sourceString = selected->string();
+            auto sourcePath = *nativeSource;
+            auto destinationPath = *nativeDestination;
+            auto temporaryPath = *nativeTemporary;
+            std::thread([id, token, name, tempName, sourceString, sourcePath, destinationPath, temporaryPath]() {
+                std::string error;
+                if (video::Player::validate(sourceString, error)) {
+                    std::error_code ec;
+                    std::filesystem::copy_file(sourcePath, temporaryPath, std::filesystem::copy_options::none, ec);
+                    if (!ec) std::filesystem::rename(temporaryPath, destinationPath, ec);
+                    if (ec) {
+                        log::error("Could not copy video '{}': {}", sourceString, ec.message());
+                        error = "Could not copy the video.";
+                    }
+                }
+                geode::queueInMainThread([id, token, name, tempName, error = std::move(error)]() mutable {
+                    ImageOverlay::get()->onVideoImportDone(id, token, std::move(name), std::move(tempName), std::move(error));
+                });
+            }).detach();
+        }
+    );
+}
+
 void ImageOverlay::importImage(asp::fs::Path const& src) {
     auto& L = cur();
+    ++L.importJob;
     auto dir = Mod::get()->getSaveDir();
     auto ext = sniffImageExt(src);
     if (ext.empty()) ext = src.extension().value_or("");
     auto name = fmt::format("overlay{}{}", L.id, ext);
     auto dst = dir / name;
-    if (!L.s.file.empty() && L.s.file != name) removeFile(dir / L.s.file);
+    auto previous = L.s.file;
     CCTextureCache::get()->removeTextureForKey(dst.string().c_str());
     auto nativeSrc = fileutil::toStdPath(src);
     auto nativeDst = fileutil::toStdPath(dst);
@@ -360,14 +458,61 @@ void ImageOverlay::importImage(asp::fs::Path const& src) {
         lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
         return;
     }
+    destroySprite(L);
     L.s.file = name;
     removeFile(fileOf(L, ".cut"));
     removeFile(fileOf(L, ".brush"));
     for (auto& c : L.s.crop) c = 0.f;
     L.s.ratioMode = 0;
-    destroySprite(L);
+    if (!previous.empty() && previous != name) removeFile(dir / previous);
     if (L.s.enabled) createSprite(L);
     save();
+}
+
+void ImageOverlay::onVideoImportDone(int id, int token, std::string name, std::string tempName, std::string error) {
+    if (m_videoJobs > 0) m_videoJobs--;
+    auto L = byId(id);
+    auto directory = Mod::get()->getSaveDir();
+    if (!tempName.empty()) removeFile(directory / tempName);
+    if (!L || L->importJob != token) {
+        removeFile(directory / name);
+        hideVideoNoteIfIdle();
+        return;
+    }
+    if (!error.empty()) {
+        removeFile(directory / name);
+        lang::alert(lang::tr(error == "Video must be at least one second long." ? "Unsupported video" : "Error"), lang::tr(error));
+        hideVideoNoteIfIdle();
+        return;
+    }
+
+    auto previous = L->s.file;
+    destroySprite(*L);
+    L->s.file = std::move(name);
+    L->s.bgRemove = false;
+    L->s.ratioMode = 0;
+    for (auto& crop : L->s.crop) crop = 0.f;
+    removeFile(fileOf(*L, ".cut"));
+    removeFile(fileOf(*L, ".brush"));
+    if (!previous.empty() && previous != L->s.file) removeFile(directory / previous);
+    if (L->s.enabled) createSprite(*L);
+    save();
+    notifyChange();
+    hideVideoNoteIfIdle();
+}
+
+void ImageOverlay::showVideoNote() {
+    if (m_videoNote) return;
+    m_videoNote = ui::Toast::create(lang::tr("Preparing video..."), 0.f, true);
+    m_videoNote->show();
+    m_videoNote->setZOrder(100800);
+}
+
+void ImageOverlay::hideVideoNoteIfIdle() {
+    if (m_videoJobs <= 0 && m_videoNote) {
+        m_videoNote->hide();
+        m_videoNote = nullptr;
+    }
 }
 
 void ImageOverlay::reloadAllImages() {
@@ -411,6 +556,21 @@ bool ImageOverlay::ensureLoaded(Layer& L) {
     auto dir = Mod::get()->getSaveDir();
     auto path = dir / L.s.file;
     auto pathString = path.string();
+    if (isVideoFile(L.s.file)) {
+        auto player = std::make_shared<video::Player>();
+        video::Frame firstFrame;
+        std::string error;
+        if (!player->start(pathString, maxSide(), firstFrame, error)) {
+            log::error("Could not start video '{}': {}", pathString, error);
+            lang::alert(lang::tr("Error"), lang::tr(error.empty() ? "This video could not be decoded." : error));
+            return false;
+        }
+        L.w = firstFrame.width;
+        L.h = firstFrame.height;
+        L.px = std::move(firstFrame.rgba);
+        L.videoPlayer = std::move(player);
+        return true;
+    }
     bool resized = false;
     int lim = maxSide();
     if (!decodeFile(pathString, lim, L.px, L.w, L.h, resized)) {
@@ -425,8 +585,7 @@ bool ImageOverlay::ensureLoaded(Layer& L) {
     if (readBlob(fileOf(L, ".brush"), kBrushMagic, L.w, L.h, 0, b)) L.brush = std::move(b);
     if (L.s.bgRemove) {
         std::vector<uint8_t> c;
-        uint64_t sz = fileSize(path);
-        if (readBlob(fileOf(L, ".cut"), kCutMagic, L.w, L.h, sz, c)) L.cut = std::move(c);
+        if (readBlob(fileOf(L, ".cut"), kCutMagic, L.w, L.h, cutCacheKey(L), c)) L.cut = std::move(c);
     }
     return true;
 }
@@ -473,10 +632,14 @@ void ImageOverlay::createSprite(Layer& L) {
     L.sprite->addChild(L.outline);
     updateZ();
     refreshLayer(L);
-    if (L.s.bgRemove && L.cut.empty()) startCutJob(L);
+    if (L.s.bgRemove && !isVideoFile(L.s.file) && L.cut.empty()) startCutJob(L);
 }
 
 void ImageOverlay::destroySprite(Layer& L) {
+    if (L.videoPlayer) {
+        L.videoPlayer->stop();
+        L.videoPlayer.reset();
+    }
     if (L.sprite) {
         L.sprite->removeFromParent();
         L.sprite = nullptr;
@@ -583,16 +746,17 @@ void ImageOverlay::hideNoteIfIdle() {
 }
 
 void ImageOverlay::startCutJob(Layer& L) {
-    if (L.busy || L.px.empty()) return;
+    if (L.busy || L.px.empty() || isVideoFile(L.s.file)) return;
     L.busy = true;
     int token = ++L.job;
     m_jobs++;
     showNote();
     seg::setModelPath(Mod::get()->getResourcesDir() / "u2netp.bin");
     int id = L.id, w = L.w, h = L.h;
+    auto quality = static_cast<seg::Quality>(static_cast<int>(L.s.bgQuality));
     std::vector<uint8_t> copy = L.px;
-    std::thread([copy = std::move(copy), w, h, id, token]() mutable {
-        auto cut = seg::cutSubject(copy.data(), w, h);
+    std::thread([copy = std::move(copy), w, h, id, token, quality]() mutable {
+        auto cut = seg::cutSubject(copy.data(), w, h, quality);
         geode::queueInMainThread([id, token, cut = std::move(cut)]() mutable {
             ImageOverlay::get()->onCutDone(id, token, std::move(cut));
         });
@@ -611,8 +775,7 @@ void ImageOverlay::onCutDone(int id, int token, std::vector<uint8_t> cut) {
                 lang::alert(lang::tr("Subject not detected"), lang::tr("The mod could not find a subject in this image. Try an image with a clear subject in the center, or remove the background with another tool and import a transparent PNG."));
             } else {
                 L->cut = std::move(cut);
-                uint64_t sz = fileSize(Mod::get()->getSaveDir() / L->s.file);
-                writeBlob(fileOf(*L, ".cut"), kCutMagic, L->w, L->h, sz, L->cut);
+                writeBlob(fileOf(*L, ".cut"), kCutMagic, L->w, L->h, cutCacheKey(*L), L->cut);
             }
             if (L->sprite) applyTexture(*L);
             if (onChange) onChange();
@@ -623,12 +786,18 @@ void ImageOverlay::onCutDone(int id, int token, std::vector<uint8_t> cut) {
 
 void ImageOverlay::setBgRemove(bool on) {
     auto& L = cur();
+    if (on && isVideoFile(L.s.file)) {
+        L.s.bgRemove = false;
+        save();
+        lang::alert(lang::tr("Remove BG unavailable"), lang::tr("Background removal is not available for videos yet."));
+        if (onChange) onChange();
+        return;
+    }
     L.s.bgRemove = on;
     if (on) {
         if (L.sprite && L.cut.empty()) {
             std::vector<uint8_t> c;
-            uint64_t sz = fileSize(Mod::get()->getSaveDir() / L.s.file);
-            if (readBlob(fileOf(L, ".cut"), kCutMagic, L.w, L.h, sz, c)) L.cut = std::move(c);
+            if (readBlob(fileOf(L, ".cut"), kCutMagic, L.w, L.h, cutCacheKey(L), c)) L.cut = std::move(c);
             else startCutJob(L);
         }
     } else {
@@ -639,6 +808,29 @@ void ImageOverlay::setBgRemove(bool on) {
     if (L.sprite) applyTexture(L);
     save();
     if (onChange) onChange();
+}
+
+void ImageOverlay::cycleBgQuality() {
+    auto& L = cur();
+    int quality = (static_cast<int>(L.s.bgQuality) + 1) % 3;
+    L.s.bgQuality = static_cast<BackgroundQuality>(quality);
+    L.job++;
+    L.busy = false;
+    std::vector<uint8_t>().swap(L.cut);
+    removeFile(fileOf(L, ".cut"));
+    if (L.s.bgRemove && L.sprite) startCutJob(L);
+    if (L.sprite) applyTexture(L);
+    save();
+    if (onChange) onChange();
+}
+
+char const* ImageOverlay::bgQualityName() {
+    switch (cur().s.bgQuality) {
+        case BackgroundQuality::Fast: return "Fast";
+        case BackgroundQuality::Precise: return "Very accurate";
+        case BackgroundQuality::Balanced: return "Balanced";
+    }
+    return "Balanced";
 }
 
 void ImageOverlay::setBgTransparency(int pct) {
@@ -671,16 +863,18 @@ void ImageOverlay::removeLayer() {
     auto& L = cur();
     if (m_brushing) endBrush();
     if (m_cropEditing) endCropEdit();
+    destroySprite(L);
     if (!L.s.file.empty()) removeFile(Mod::get()->getSaveDir() / L.s.file);
     removeFile(fileOf(L, ".cut"));
     removeFile(fileOf(L, ".brush"));
-    destroySprite(L);
     if (m_layers.size() <= 1) {
         int id = L.id;
         int nextJob = L.job + 1;
+        int nextImportJob = L.importJob + 1;
         *m_layers[0] = Layer();
         m_layers[0]->id = id;
         m_layers[0]->job = nextJob;
+        m_layers[0]->importJob = nextImportJob;
         m_sel = 0;
     } else {
         m_layers.erase(m_layers.begin() + m_sel);

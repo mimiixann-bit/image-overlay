@@ -212,13 +212,22 @@ bool OverlayPopup::init() {
     m_fileLabel->fitWidth(352.f);
     m_fileLabel->setPosition({size.width / 2.f, 174.f});
     m_pages[0]->addChild(m_fileLabel);
-    this->addButton(0, lang::tr("Pick Image"), ui::Style::Primary, menu_selector(OverlayPopup::onPick), size.width / 2.f, 146.f, 170.f, 30.f);
+    this->addButton(0, lang::tr("Pick Image"), ui::Style::Primary, menu_selector(OverlayPopup::onPick), 108.f, 146.f, 144.f, 30.f);
+    this->addButton(0, lang::tr("Pick Video"), ui::Style::Secondary, menu_selector(OverlayPopup::onPickVideo), 292.f, 146.f, 144.f, 30.f);
     m_enableToggle = this->addToggle(0, lang::tr("Enable"), menu_selector(OverlayPopup::onEnable), 24.f, 112.f);
     m_bgToggle = this->addToggle(0, lang::tr("Remove BG"), menu_selector(OverlayPopup::onBg), 208.f, 112.f);
     this->addSliderRow(0, 5, "BG transp.", 82.f);
-    this->addButton(0, lang::tr("Ratio"), ui::Style::Secondary, menu_selector(OverlayPopup::onRatio), 76.f, 50.f);
-    this->addButton(0, lang::tr("Crop"), ui::Style::Secondary, menu_selector(OverlayPopup::onCrop), 200.f, 50.f);
-    this->addButton(0, lang::tr("Brush"), ui::Style::Secondary, menu_selector(OverlayPopup::onBrush), 324.f, 50.f);
+    this->addButton(0, lang::tr("Ratio"), ui::Style::Secondary, menu_selector(OverlayPopup::onRatio), 48.f, 50.f, 86.f);
+    this->addButton(0, lang::tr("Crop"), ui::Style::Secondary, menu_selector(OverlayPopup::onCrop), 146.f, 50.f, 86.f);
+    this->addButton(0, lang::tr("Brush"), ui::Style::Secondary, menu_selector(OverlayPopup::onBrush), 244.f, 50.f, 86.f);
+    auto qualityNode = ui::buttonNode("", 100.f, 28.f, ui::Style::Secondary, 10.f);
+    m_bgQualityLabel = ui::Label::create("", 9.5f, ui::kText(), 94.f, ui::Align::Center);
+    m_bgQualityLabel->setPosition({50.f, 14.f});
+    qualityNode->addChild(m_bgQualityLabel);
+    m_bgQualityButton = ui::makeItem(qualityNode, this, menu_selector(OverlayPopup::onBgQuality));
+    m_bgQualityButton->setPosition({348.f, 50.f});
+    m_buttonMenu->addChild(m_bgQualityButton);
+    m_pageItems[0].push_back(m_bgQualityButton);
     m_statusLabel = ui::Label::create("", 10.5f, ui::kSubtext());
     m_statusLabel->fitWidth(352.f);
     m_statusLabel->setPosition({size.width / 2.f, 22.f});
@@ -703,7 +712,7 @@ void OverlayPopup::syncUI() {
     auto mgr = ImageOverlay::get();
     auto& s = mgr->state();
     m_layerLabel->setString(lang::trf("Layer {}/{}", mgr->layerIndex() + 1, mgr->layerCount()).c_str());
-    m_fileLabel->setString((s.file.empty() ? lang::tr("No image") : lang::trf("File: {}", s.file)).c_str());
+    m_fileLabel->setString((s.file.empty() ? lang::tr("No image or video") : lang::trf("File: {}", s.file)).c_str());
     for (int i = 0; i < 6; i++) {
         float v = getVal(s, i);
         m_sliders[i]->setValue(toSlider(i, v));
@@ -713,6 +722,7 @@ void OverlayPopup::syncUI() {
     m_flipXToggle->toggle(s.flipX);
     m_flipYToggle->toggle(s.flipY);
     m_bgToggle->toggle(s.bgRemove);
+    m_bgQualityLabel->setString(lang::trf("Quality: {}", lang::tr(mgr->bgQualityName())).c_str());
     m_ballToggle->toggle(FloatingBall::wanted());
     m_hideLevelToggle->toggle(mgr->hideInLevel());
     m_hideEditorToggle->toggle(mgr->hideInEditor());
@@ -750,6 +760,10 @@ void OverlayPopup::onPick(CCObject*) {
     ImageOverlay::get()->pickImage();
 }
 
+void OverlayPopup::onPickVideo(CCObject*) {
+    ImageOverlay::get()->pickVideo();
+}
+
 void OverlayPopup::onEnable(CCObject*) {
     auto mgr = ImageOverlay::get();
     mgr->setEnabled(!mgr->state().enabled);
@@ -773,6 +787,14 @@ void OverlayPopup::onFlipY(CCObject*) {
 void OverlayPopup::onBg(CCObject*) {
     auto mgr = ImageOverlay::get();
     mgr->setBgRemove(!mgr->state().bgRemove);
+    this->syncUI();
+}
+
+void OverlayPopup::onBgQuality(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    mgr->cycleBgQuality();
+    if (mgr->state().bgQuality == BackgroundQuality::Precise)
+        ui::Toast::create(lang::tr("Very accurate mode can take much longer."), 3.f)->show();
     this->syncUI();
 }
 

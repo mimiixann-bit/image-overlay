@@ -1,4 +1,6 @@
 # Unreleased
+- Added looping video overlays (MP4/MOV/M4V) with no duration cap and a one-second minimum.
+- Added Fast, Balanced, and Very accurate background-removal quality modes.
 - Added seven one-click color palettes with discreet names, color previews, and a spectrum accent in the menu header.
 - Added palette labels in all supported languages while keeping custom RGB and hex color controls.
 - Added a Sakura theme with animated falling petals.

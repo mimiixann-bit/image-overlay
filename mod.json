@@ -10,10 +10,11 @@
   "id": "mimiixann.image-overlay",
   "name": "Image Overlay",
   "developer": "mimiixann",
-  "description": "Show images on top of Geometry Dash. Layers, background removal, brush, crop, ratio swap, gestures, keybinds and 5 languages.",
+  "description": "Show images and looping videos on top of Geometry Dash. Layers, background removal, brush, crop, ratio swap, gestures, keybinds and 5 languages.",
   "resources": {
     "files": [
       "resources/u2netp.bin",
+      "resources/licenses/FFmpeg-LGPL-2.1.txt",
       "resources/fonts/Carlito-Regular.ttf",
       "resources/fonts/LiberationSansNarrow-Regular.ttf"
     ],
@@ -51,7 +52,7 @@
     "max-image-size": {
       "type": "int",
       "name": "Max image size (px)",
-      "description": "Resize imported images larger than this side length to save memory. Default: 1600.",
+      "description": "Resize imported images and videos larger than this side length to save memory. Default: 1600.",
       "default": 1600,
       "min": 256,
       "max": 4096

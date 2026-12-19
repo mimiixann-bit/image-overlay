@@ -394,9 +394,11 @@ int threadCount() {
 
 // Peta peluang "benda utama": peta penuh 320x320, plus (kalau subjek kecil) peta zoom di sekitar subjek.
 struct ProbMap {
-    std::vector<float> full, zoom;
+    std::vector<float> full, zoom, detail;
     float zx0 = 0, zy0 = 0, zx1 = 1, zy1 = 1;   // kotak zoom (0..1 seluruh gambar)
     bool hasZoom = false;
+    float dx0 = 0, dy0 = 0, dx1 = 1, dy1 = 1;
+    bool hasDetail = false;
 };
 
 float bilin(std::vector<float> const& P, float u, float v) {
@@ -414,8 +416,10 @@ float sampleP(ProbMap const& pm, float u, float v) {
     float a = bilin(pm.full, u, v);
     if (pm.hasZoom && u >= pm.zx0 && u < pm.zx1 && v >= pm.zy0 && v < pm.zy1) {
         float b = bilin(pm.zoom, (u - pm.zx0) / (pm.zx1 - pm.zx0), (v - pm.zy0) / (pm.zy1 - pm.zy0));
-        return std::max(a, b);
+        a = std::max(a, b);
     }
+    if (pm.hasDetail && u >= pm.dx0 && u < pm.dx1 && v >= pm.dy0 && v < pm.dy1)
+        a = std::max(a, bilin(pm.detail, (u - pm.dx0) / (pm.dx1 - pm.dx0), (v - pm.dy0) / (pm.dy1 - pm.dy0)));
     return a;
 }
 
@@ -465,7 +469,7 @@ bool runNet(uint8_t const* rgba, int w, int h, int cx0, int cy0, int cx1, int cy
     return true;
 }
 
-bool computeProb(uint8_t const* rgba, int w, int h, ProbMap& pm) {
+bool computeProb(uint8_t const* rgba, int w, int h, Quality quality, ProbMap& pm) {
     if (!ensureNet()) return false;
     const int S = U2Net::kSize;
     if (!runNet(rgba, w, h, 0, 0, w, h, pm.full)) return false;
@@ -488,6 +492,39 @@ bool computeProb(uint8_t const* rgba, int w, int h, ProbMap& pm) {
     if (runNet(rgba, w, h, cx0, cy0, cx1, cy1, pm.zoom)) {
         pm.hasZoom = true;
         pm.zx0 = (float)cx0 / w; pm.zx1 = (float)cx1 / w; pm.zy0 = (float)cy0 / h; pm.zy1 = (float)cy1 / h;
+    }
+
+    if (quality == Quality::Precise && pm.hasZoom) {
+        minx = S; miny = S; maxx = -1; maxy = -1;
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+                if (pm.zoom[(size_t)y * S + x] > 0.12f) {
+                    minx = std::min(minx, x); maxx = std::max(maxx, x);
+                    miny = std::min(miny, y); maxy = std::max(maxy, y);
+                }
+        if (maxx >= 0) {
+            float zx = (float)(maxx - minx + 1) / S, zy = (float)(maxy - miny + 1) / S;
+            float mx = 0.08f * zx + 0.02f, my = 0.08f * zy + 0.02f;
+            float x0 = std::max(0.f, (float)minx / S - mx);
+            float x1 = std::min(1.f, (float)(maxx + 1) / S + mx);
+            float y0 = std::max(0.f, (float)miny / S - my);
+            float y1 = std::min(1.f, (float)(maxy + 1) / S + my);
+            float gx0 = pm.zx0 + x0 * (pm.zx1 - pm.zx0);
+            float gx1 = pm.zx0 + x1 * (pm.zx1 - pm.zx0);
+            float gy0 = pm.zy0 + y0 * (pm.zy1 - pm.zy0);
+            float gy1 = pm.zy0 + y1 * (pm.zy1 - pm.zy0);
+            int dx0 = std::clamp((int)std::floor(gx0 * w), 0, w);
+            int dx1 = std::clamp((int)std::ceil(gx1 * w), 0, w);
+            int dy0 = std::clamp((int)std::floor(gy0 * h), 0, h);
+            int dy1 = std::clamp((int)std::ceil(gy1 * h), 0, h);
+            float detailArea = (float)(dx1 - dx0) * (dy1 - dy0) / ((float)w * h);
+            if (detailArea > 0.f && detailArea < 0.62f && dx1 - dx0 >= 48 && dy1 - dy0 >= 48 &&
+                runNet(rgba, w, h, dx0, dy0, dx1, dy1, pm.detail)) {
+                pm.hasDetail = true;
+                pm.dx0 = (float)dx0 / w; pm.dx1 = (float)dx1 / w;
+                pm.dy0 = (float)dy0 / h; pm.dy1 = (float)dy1 / h;
+            }
+        }
     }
     return true;
 }
@@ -561,13 +598,14 @@ void guidedFilterColor(std::vector<float> I[3], std::vector<float>& p, int W, in
 // Keputusan warna pada piksel yang diragukan jaringan: area yang pasti subjek / pasti latar dipakai
 // untuk mempelajari warna keduanya, lalu piksel di antaranya (celah rambut, ikan kecil di tepi, bayangan)
 // ditentukan oleh warnanya. P (di-edit di tempat) = peluang subjek 0..1.
-void colorRefine(std::vector<float> I[3], std::vector<float>& P, int W, int H) {
+void colorRefine(std::vector<float> I[3], std::vector<float>& P, int W, int H, size_t maxSamples) {
     size_t N = (size_t)W * H;
     size_t nf = 0, nb = 0;
     for (size_t i = 0; i < N; i++) { if (P[i] > 0.95f) nf++; else if (P[i] < 0.03f) nb++; }
     if (nf < 80 || nb < 80) return;
     std::vector<Col> sf, sb;
-    size_t stepF = std::max<size_t>(1, nf / 6000), stepB = std::max<size_t>(1, nb / 6000);
+    size_t stepF = std::max<size_t>(1, (nf + maxSamples - 1) / maxSamples);
+    size_t stepB = std::max<size_t>(1, (nb + maxSamples - 1) / maxSamples);
     size_t cf = 0, cb = 0;
     for (size_t i = 0; i < N; i++) {
         if (P[i] > 0.95f) { if (cf++ % stepF == 0) sf.push_back({I[0][i] * 255.f, I[1][i] * 255.f, I[2][i] * 255.f}); }
@@ -603,8 +641,10 @@ void colorRefine(std::vector<float> I[3], std::vector<float>& P, int W, int H) {
 }
 
 // Dari peta peluang jaringan ke alpha resolusi penuh, tepi menempel ke gambar asli.
-std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap const& pm) {
-    float s = std::min(1.f, 1000.f / (float)std::max(w, h));
+std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap const& pm, Quality quality) {
+    bool precise = quality == Quality::Precise;
+    float maxSide = precise ? 1800.f : 1000.f;
+    float s = std::min(1.f, maxSide / (float)std::max(w, h));
     int mw = std::max(8, (int)std::lround(w * s)), mh = std::max(8, (int)std::lround(h * s));
     size_t N = (size_t)mw * mh;
     std::vector<float> I[3] = {std::vector<float>(N), std::vector<float>(N), std::vector<float>(N)}, p(N), prior(N);
@@ -627,9 +667,9 @@ std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap 
         }
     }
     prior = p;
-    colorRefine(I, p, mw, mh);
-    int r = std::max(3, std::max(mw, mh) / 90);
-    guidedFilterColor(I, p, mw, mh, r, 2e-4f);
+    colorRefine(I, p, mw, mh, precise ? 12000 : 6000);
+    int r = std::max(3, std::max(mw, mh) / (precise ? 110 : 90));
+    guidedFilterColor(I, p, mw, mh, r, precise ? 5e-5f : 2e-4f);
     for (auto& v : I) std::vector<float>().swap(v);
 
     // buang bintik kecil yang tidak yakin (sisa latar yang lolos)
@@ -671,18 +711,18 @@ std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap 
 }
 
 // ---- jalur AI: peta peluang jaringan + keputusan warna + guided filter ----
-std::vector<uint8_t> aiCut(uint8_t const* rgba, int w, int h, ProbMap const& pm) {
+std::vector<uint8_t> aiCut(uint8_t const* rgba, int w, int h, ProbMap const& pm, Quality quality) {
     const int S = U2Net::kSize;
     long conf = 0;
     for (int y = 0; y < S; y++)
         for (int x = 0; x < S; x++)
             if (pm.full[(size_t)y * S + x] > 0.5f) conf++;
     if (conf < (long)S * S / 200) return {};
-    return refineToFullRes(rgba, w, h, pm);
+    return refineToFullRes(rgba, w, h, pm, quality);
 }
 
 // ---- jalur latar polos (anime, logo, pixel art, studio): penyiraman warna dari tepi ----
-std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
+std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h, bool analyzeSubject, Quality quality) {
     size_t N = (size_t)w * h;
     int bw = std::max(1, std::min(w, h) / 100);
     auto isBorder = [&](int x, int y) { return x < bw || y < bw || x >= w - bw || y >= h - bw; };
@@ -761,7 +801,7 @@ std::vector<uint8_t> flatCut(uint8_t const* rgba, int w, int h) {
     // AI memutuskan: warna latar yang "bocor" masuk badan (baju putih di latar putih) dipertahankan,
     // dan area berwarna latar yang terkurung di antara badan (celah lengan) ikut dibuang
     ProbMap P;
-    bool haveP = computeProb(rgba, w, h, P);
+    bool haveP = analyzeSubject && computeProb(rgba, w, h, quality, P);
     auto probAt = [&](int x, int y) { return sampleP(P, (x + 0.5f) / w, (y + 0.5f) / h); };
     if (haveP) {
         // lubang berwarna latar yang tidak terjangkau penyiraman
@@ -828,13 +868,17 @@ void setModelPath(asp::fs::Path const& file) {
 
 bool modelReady() { return ensureNet(); }
 
-std::vector<uint8_t> cutSubject(uint8_t const* rgba, int w, int h) {
+std::vector<uint8_t> cutSubject(uint8_t const* rgba, int w, int h, Quality quality) {
     if (w < 8 || h < 8) return {};
-    auto flat = flatCut(rgba, w, h);
+    if (quality == Quality::Fast) {
+        auto flat = flatCut(rgba, w, h, false, quality);
+        return flat.empty() ? legacyCut(rgba, w, h) : flat;
+    }
+    auto flat = flatCut(rgba, w, h, true, quality);
     if (!flat.empty()) return flat;
     ProbMap P;
-    if (computeProb(rgba, w, h, P)) {
-        auto r = aiCut(rgba, w, h, P);
+    if (computeProb(rgba, w, h, quality, P)) {
+        auto r = aiCut(rgba, w, h, P, quality);
         if (!r.empty()) return r;
         return {};
     }

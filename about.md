@@ -6,12 +6,13 @@ The image is always on the topmost layer and stays when you change scenes.
 
 ## Features
 - **Layers:** many images at once, each with its own settings. Reorder them in the *Display* tab.
-- **Remove background:** detects the subject (person/character) and removes the rest. Runs in the background with a "Processing..." notice.
+- **Video overlays:** add MP4, MOV, or M4V videos of at least one second; videos loop and have no duration cap. Audio is not played. Video background removal is not supported.
+- **Remove background:** detects the subject (person/character) and removes the rest. Choose Fast, Balanced, or Very accurate (slower, with extra detail analysis). Runs in the background with a "Processing..." notice.
 - **Brush:** paint to erase or restore parts of the background by hand.
 - **Crop** (with a warning), **ratio swap** (16:9 and 9:16), flip, rotate, opacity.
 - **Gestures:** in Edit Mode drag with a finger or mouse, pinch or use the mouse wheel to resize, two fingers to rotate.
 - **Hide in level / Hide in creator**, each on or off.
-- **Image size limit:** big images are resized to 1600px to save memory.
+- **Image/video size limit:** large images and video frames are resized to 1600px to save memory.
 - **Theme palettes:** apply one of seven coordinated color styles, including Sakura with falling petals, then fine-tune colors, shape and effects.
 - **Custom backdrops:** select up to 15 PNG or JPEG images at once, with one image placed in each decorative Geometry Dash background tile. The main menu has its own collection; gameplay and the editor share another. The original background remains visible.
 - **Languages:** English (default), Indonesia, Español, Português, Русский.
@@ -58,3 +59,4 @@ Want a different font? Copy any `.ttf` file into this mod's save folder and name
 - Fonts: Carlito (tyPoland, SIL OFL 1.1) and Liberation Sans Narrow (Red Hat / Google, SIL OFL 1.1). Licenses are in `resources/fonts`.
 - Text rasterizer: stb_truetype by Sean Barrett (public domain).
 - Background removal model: U²-Net / U²-Netp by Xuebin Qin et al. (Apache License 2.0), converted from the rembg release.
+- Video decoding: FFmpeg 9.1 (LGPL 2.1 or later); license included in `resources/licenses`.

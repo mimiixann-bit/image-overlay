@@ -1,6 +1,7 @@
 #pragma once
 #include <Geode/Geode.hpp>
 #include "Ui.hpp"
+#include "VideoPlayer.hpp"
 #include <Geode/ui/Notification.hpp>
 #include <algorithm>
 #include <functional>
@@ -10,6 +11,12 @@ using namespace geode::prelude;
 
 class EditOverlay;
 class BrushLayer;
+
+enum class BackgroundQuality : int {
+    Fast = 0,
+    Balanced = 1,
+    Precise = 2,
+};
 
 struct OverlayState {
     bool enabled = false;
@@ -22,6 +29,7 @@ struct OverlayState {
     bool flipY = false;
     std::string file;
     bool bgRemove = false;  // hapus background otomatis (deteksi subjek)
+    BackgroundQuality bgQuality = BackgroundQuality::Balanced;
     int bgTransp = 100;     // transparansi background 0-100 (100 = hilang total)
     int ratioMode = 0;      // 0 asli, 1 tukar (regang), 2 tukar (potong tengah)
     float crop[4] = {0, 0, 0, 0}; // kiri, kanan, atas, bawah
@@ -36,9 +44,11 @@ struct Layer {
     std::vector<uint8_t> px;     // RGBA (sudah dibatasi ukurannya)
     std::vector<uint8_t> cut;    // alpha hasil deteksi subjek (kosong = belum ada)
     std::vector<uint8_t> brush;  // 0 normal, 1 dihapus kuas, 2 dipulihkan kuas
+    std::shared_ptr<video::Player> videoPlayer;
     int w = 0, h = 0;
     bool busy = false;
     int job = 0;
+    int importJob = 0;
     CCRect region;               // area tekstur yang tampil (poin)
 };
 
@@ -57,6 +67,7 @@ public:
     void save();
     void restoreIfNeeded();
     void pickImage();
+    void pickVideo();
     void importImage(asp::fs::Path const& src);
     void reloadAllImages();
     void setEnabled(bool on);
@@ -72,6 +83,8 @@ public:
 
     // hapus background
     void setBgRemove(bool on);
+    void cycleBgQuality();
+    char const* bgQualityName();
     void setBgTransparency(int pct);
 
     // rasio
@@ -152,6 +165,8 @@ private:
     int m_jobs = 0;
     float m_pc[4] = {0, 0, 0, 0};
     Ref<ui::Toast> m_note;
+    Ref<ui::Toast> m_videoNote;
+    int m_videoJobs = 0;
     Ref<CCNode> m_edit;        // EditOverlay
     Ref<CCNode> m_brushLayer;  // BrushLayer
 
@@ -165,6 +180,9 @@ private:
     void applyTexture(Layer& L);
     Ref<CCTexture2D> compose(Layer& L);
     void startCutJob(Layer& L);
+    void onVideoImportDone(int id, int token, std::string name, std::string tempName, std::string error);
+    void showVideoNote();
+    void hideVideoNoteIfIdle();
     void showNote();
     void hideNoteIfIdle();
     void updateZ();
