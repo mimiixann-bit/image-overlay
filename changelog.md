@@ -2,7 +2,7 @@
 - Added seven one-click color palettes with discreet names, color previews, and a spectrum accent in the menu header.
 - Added palette labels in all supported languages while keeping custom RGB and hex color controls.
 - Added a Sakura theme with animated falling petals.
-- Added separate custom PNG/JPEG backdrops for the main menu and gameplay, with controls to choose or clear each image.
+- Added custom PNG/JPEG images inside Geometry Dash's decorative background tiles; menu and gameplay/editor images can be selected or cleared separately.
 - Kept overlay controls visible and responsive while the popup is open.
 
 # v1.4.1

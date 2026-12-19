@@ -5,6 +5,8 @@
 #include <Geode/binding/GJBaseGameLayer.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
 #include <Geode/binding/MenuLayer.hpp>
+#include <Geode/cocos/draw_nodes/CCDrawNode.h>
+#include <Geode/cocos/misc_nodes/CCClippingNode.h>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 #include <algorithm>
@@ -17,6 +19,19 @@ namespace {
     constexpr char kLevelKey[] = "custom_level_background";
     constexpr char kMenuNodeID[] = "mimiixann.image-overlay.menu-background";
     constexpr char kLevelNodeID[] = "mimiixann.image-overlay.level-background";
+
+    struct Tile {
+        float x, y, width, height;
+    };
+
+    constexpr Tile kTiles[] = {
+        {0.02f, 0.76f, 0.16f, 0.17f}, {0.20f, 0.76f, 0.29f, 0.20f},
+        {0.51f, 0.77f, 0.18f, 0.16f}, {0.72f, 0.75f, 0.25f, 0.19f},
+        {0.04f, 0.49f, 0.24f, 0.21f}, {0.31f, 0.50f, 0.17f, 0.18f},
+        {0.50f, 0.48f, 0.30f, 0.22f}, {0.83f, 0.49f, 0.14f, 0.20f},
+        {0.02f, 0.20f, 0.20f, 0.20f}, {0.25f, 0.18f, 0.29f, 0.22f},
+        {0.57f, 0.19f, 0.17f, 0.19f}, {0.77f, 0.17f, 0.21f, 0.23f},
+    };
 
     std::string savedName(bool menu) {
         return Mod::get()->getSavedValue<std::string>(menu ? kMenuKey : kLevelKey, "");
@@ -98,26 +113,79 @@ namespace {
         options.filters.push_back({"Images", {"*.png", "*.jpg", "*.jpeg"}});
         task->spawn(file::pick(file::PickMode::OpenFile, options),
             [menu](file::PickResult result) {
-                if (!result.isOk()) return;
+                if (!result.isOk()) {
+                    log::error("Could not open custom background picker: {}", result.unwrapErr());
+                    lang::alert(lang::tr("Error"), lang::tr("Could not open the image picker."));
+                    return;
+                }
                 auto selected = result.unwrap();
                 if (selected && !selected->empty()) setBackground(*selected, menu);
             });
     }
 
-    CCSprite* coverSprite(std::string const& path) {
-        auto sprite = CCSprite::create(path.c_str());
-        if (!sprite) {
+    CCNode* createImageTiles(std::string const& path) {
+        auto source = CCSprite::create(path.c_str());
+        if (!source) {
             log::error("Could not load custom background '{}'", path);
             return nullptr;
         }
-        auto imageSize = sprite->getContentSize();
+        auto texture = source->getTexture();
+        auto imageSize = source->getContentSize();
         auto screenSize = CCDirector::get()->getWinSize();
-        if (imageSize.width <= 0.f || imageSize.height <= 0.f) return nullptr;
-        float scale = std::max(screenSize.width / imageSize.width, screenSize.height / imageSize.height);
-        sprite->setAnchorPoint({0.5f, 0.5f});
-        sprite->setPosition({screenSize.width * 0.5f, screenSize.height * 0.5f});
-        sprite->setScale(scale);
-        return sprite;
+        if (!texture || imageSize.width <= 0.f || imageSize.height <= 0.f ||
+            screenSize.width <= 0.f || screenSize.height <= 0.f) {
+            return nullptr;
+        }
+
+        auto root = CCNode::create();
+        root->setContentSize(screenSize);
+        root->setAnchorPoint({0.f, 0.f});
+        root->ignoreAnchorPointForPosition(false);
+
+        auto borders = CCDrawNode::create();
+        root->addChild(borders, 1);
+        for (size_t i = 0; i < std::size(kTiles); ++i) {
+            auto const& tile = kTiles[i];
+            float width = screenSize.width * tile.width;
+            float height = screenSize.height * tile.height;
+            float centerX = screenSize.width * (tile.x + tile.width * 0.5f);
+            float centerY = screenSize.height * (tile.y + tile.height * 0.5f);
+
+            auto stencil = CCDrawNode::create();
+            CCPoint mask[] = {{0.f, 0.f}, {width, 0.f}, {width, height}, {0.f, height}};
+            stencil->drawPolygon(mask, 4, {1.f, 1.f, 1.f, 1.f}, 0.f, {0.f, 0.f, 0.f, 0.f});
+
+            auto clip = CCClippingNode::create(stencil);
+            if (!clip) continue;
+            clip->setAlphaThreshold(0.05f);
+            clip->setContentSize({width, height});
+            clip->setAnchorPoint({0.5f, 0.5f});
+            clip->setPosition({centerX, centerY});
+
+            auto image = CCSprite::createWithTexture(texture);
+            if (!image) continue;
+            float scale = std::max(width / imageSize.width, height / imageSize.height);
+            float excessX = imageSize.width * scale - width;
+            float excessY = imageSize.height * scale - height;
+            float sampleX = std::fmod(i * 0.6180339f, 1.f);
+            float sampleY = std::fmod(i * 0.381966f, 1.f);
+            image->setScale(scale);
+            image->setPosition({
+                width * 0.5f + excessX * (0.5f - sampleX),
+                height * 0.5f + excessY * (0.5f - sampleY)
+            });
+            clip->addChild(image);
+            root->addChild(clip);
+
+            CCPoint outline[] = {
+                {centerX - width * 0.5f, centerY - height * 0.5f},
+                {centerX + width * 0.5f, centerY - height * 0.5f},
+                {centerX + width * 0.5f, centerY + height * 0.5f},
+                {centerX - width * 0.5f, centerY + height * 0.5f}
+            };
+            borders->drawPolygon(outline, 4, {0.f, 0.f, 0.f, 0.f}, 1.25f, {0.9f, 0.9f, 1.f, 0.38f});
+        }
+        return root;
     }
 
     void removeCustomChild(CCNode* parent, char const* id) {
@@ -167,11 +235,11 @@ void applyMenuBackground(MenuLayer* layer) {
         return;
     }
 
-    auto sprite = coverSprite(savedPath(true).string());
-    if (!sprite) return;
+    auto tiles = createImageTiles(savedPath(true).string());
+    if (!tiles) return;
     removeCustomChild(layer, kMenuNodeID);
-    sprite->setID(kMenuNodeID);
-    layer->addChild(sprite, -1);
+    tiles->setID(kMenuNodeID);
+    layer->addChild(tiles, -1);
 }
 
 void applyLevelBackground(GJBaseGameLayer* layer) {
@@ -181,17 +249,15 @@ void applyLevelBackground(GJBaseGameLayer* layer) {
     auto name = savedName(false);
     if (name.empty() || !savedPath(false).exists()) {
         removeCustomChild(parent, kLevelNodeID);
-        if (background) background->setVisible(true);
         return;
     }
 
-    auto sprite = coverSprite(savedPath(false).string());
-    if (!sprite) return;
+    auto tiles = createImageTiles(savedPath(false).string());
+    if (!tiles) return;
     removeCustomChild(parent, kLevelNodeID);
     int zOrder = background ? background->getZOrder() : -100;
-    if (background) background->setVisible(false);
-    sprite->setID(kLevelNodeID);
-    parent->addChild(sprite, zOrder);
+    tiles->setID(kLevelNodeID);
+    parent->addChild(tiles, zOrder);
 }
 
 void refreshCurrentBackgrounds() {

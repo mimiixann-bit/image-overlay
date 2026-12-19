@@ -307,7 +307,7 @@ void OverlayPopup::buildBackgrounds() {
         this->addButton(4, lang::tr("Clear"), ui::Style::Ghost, clear, 350.f, centerY, 58.f, 25.f);
     };
 
-    auto heading = ui::Label::create(lang::tr("Separate images for menu and gameplay"), 11.f, ui::kSubtext());
+    auto heading = ui::Label::create(lang::tr("Separate images for menu and gameplay/editor"), 11.f, ui::kSubtext());
     heading->setAnchorPoint({0.f, 0.5f});
     heading->fitWidth(352.f);
     heading->setPosition({24.f, 175.f});
@@ -316,11 +316,11 @@ void OverlayPopup::buildBackgrounds() {
     addRow("Main menu", 132.f, m_menuBackgroundStatus,
         menu_selector(OverlayPopup::onPickMenuBackground),
         menu_selector(OverlayPopup::onClearMenuBackground));
-    addRow("Gameplay", 66.f, m_levelBackgroundStatus,
+    addRow("Gameplay and editor", 66.f, m_levelBackgroundStatus,
         menu_selector(OverlayPopup::onPickLevelBackground),
         menu_selector(OverlayPopup::onClearLevelBackground));
 
-    auto note = ui::Label::create(lang::tr("Images are fitted to fill the screen."), 10.f, ui::kSubtext());
+    auto note = ui::Label::create(lang::tr("Images appear inside Geometry Dash's background boxes."), 10.f, ui::kSubtext());
     note->fitWidth(352.f);
     note->setPosition({200.f, 22.f});
     m_pages[4]->addChild(note);
@@ -652,13 +652,13 @@ void OverlayPopup::onResetTheme(CCObject*) {
     this->scheduleRebuild();
 }
 
-void OverlayPopup::onGlowToggle(CCObject* sender) {
-    ui::theme().glow = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+void OverlayPopup::onGlowToggle(CCObject*) {
+    ui::theme().glow = !ui::theme().glow;
     this->scheduleRebuild();
 }
 
-void OverlayPopup::onAnimToggle(CCObject* sender) {
-    ui::theme().anim = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+void OverlayPopup::onAnimToggle(CCObject*) {
+    ui::theme().anim = !ui::theme().anim;
     this->scheduleRebuild();
 }
 
@@ -748,38 +748,45 @@ void OverlayPopup::onPick(CCObject*) {
     ImageOverlay::get()->pickImage();
 }
 
-void OverlayPopup::onEnable(CCObject* sender) {
-    ImageOverlay::get()->setEnabled(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
+void OverlayPopup::onEnable(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    mgr->setEnabled(!mgr->state().enabled);
     this->syncUI();
 }
 
-void OverlayPopup::onFlipX(CCObject* sender) {
+void OverlayPopup::onFlipX(CCObject*) {
     auto mgr = ImageOverlay::get();
-    mgr->state().flipX = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
+    mgr->state().flipX = !mgr->state().flipX;
     mgr->refresh(); mgr->save();
-}
-
-void OverlayPopup::onFlipY(CCObject* sender) {
-    auto mgr = ImageOverlay::get();
-    mgr->state().flipY = !static_cast<CCMenuItemToggler*>(sender)->isToggled();
-    mgr->refresh(); mgr->save();
-}
-
-void OverlayPopup::onBg(CCObject* sender) {
-    ImageOverlay::get()->setBgRemove(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
     this->syncUI();
 }
 
-void OverlayPopup::onBall(CCObject* sender) {
-    FloatingBall::setWanted(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
+void OverlayPopup::onFlipY(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    mgr->state().flipY = !mgr->state().flipY;
+    mgr->refresh(); mgr->save();
+    this->syncUI();
 }
 
-void OverlayPopup::onHideLevel(CCObject* sender) {
-    ImageOverlay::get()->setHideInLevel(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
+void OverlayPopup::onBg(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    mgr->setBgRemove(!mgr->state().bgRemove);
+    this->syncUI();
 }
 
-void OverlayPopup::onHideEditor(CCObject* sender) {
-    ImageOverlay::get()->setHideInEditor(!static_cast<CCMenuItemToggler*>(sender)->isToggled());
+void OverlayPopup::onBall(CCObject*) {
+    FloatingBall::setWanted(!FloatingBall::wanted());
+    this->syncUI();
+}
+
+void OverlayPopup::onHideLevel(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    mgr->setHideInLevel(!mgr->hideInLevel());
+}
+
+void OverlayPopup::onHideEditor(CCObject*) {
+    auto mgr = ImageOverlay::get();
+    mgr->setHideInEditor(!mgr->hideInEditor());
 }
 
 void OverlayPopup::onRatio(CCObject*) {
