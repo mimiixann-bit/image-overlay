@@ -1,0 +1,14 @@
+# Target labels
+ json-populate
+# Source files and their labels
+D:/image-overlay/build-android64/_deps/json-subbuild/CMakeFiles/json-populate
+D:/image-overlay/build-android64/_deps/json-subbuild/CMakeFiles/json-populate.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/CMakeFiles/json-populate-complete.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/json-populate-prefix/src/json-populate-stamp/json-populate-build.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/json-populate-prefix/src/json-populate-stamp/json-populate-configure.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/json-populate-prefix/src/json-populate-stamp/json-populate-download.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/json-populate-prefix/src/json-populate-stamp/json-populate-install.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/json-populate-prefix/src/json-populate-stamp/json-populate-mkdir.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/json-populate-prefix/src/json-populate-stamp/json-populate-patch.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/json-populate-prefix/src/json-populate-stamp/json-populate-test.rule
+D:/image-overlay/build-android64/_deps/json-subbuild/json-populate-prefix/src/json-populate-stamp/json-populate-update.rule

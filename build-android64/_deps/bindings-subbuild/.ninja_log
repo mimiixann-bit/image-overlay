@@ -1,0 +1,21 @@
+# ninja log v7
+2	66	8194940475988283	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-mkdir	b31c8580e425654c
+2	66	8194940475988283	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-mkdir	b31c8580e425654c
+66	13629	8194940611647353	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-download	90abaa25305a7c6c
+66	13629	8194940611647353	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-download	90abaa25305a7c6c
+13629	16484	8194940611702607	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-update	dbcd0409246003f5
+13629	16484	8194940611702607	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-update	dbcd0409246003f5
+16484	16544	8194940640789651	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-patch	53f5f875561ae1a4
+16484	16544	8194940640789651	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-patch	53f5f875561ae1a4
+16544	16602	8194940641374950	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-configure	cacc7bf3616b6ea7
+16544	16602	8194940641374950	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-configure	cacc7bf3616b6ea7
+16602	16663	8194940641973195	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-build	6bebf479ac3c511b
+16602	16663	8194940641973195	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-build	6bebf479ac3c511b
+16663	16725	8194940642591650	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-install	1ab8b9a81fd7a421
+16663	16725	8194940642591650	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-install	1ab8b9a81fd7a421
+16725	16791	8194940643257780	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-test	c0623090ed2e9fe2
+16725	16791	8194940643257780	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-test	c0623090ed2e9fe2
+16791	16872	8194940644063367	CMakeFiles/bindings-populate-complete	78567e04cef580c
+16791	16872	8194940644063367	bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-done	78567e04cef580c
+16791	16872	8194940644063367	D:/image-overlay/build-android64/_deps/bindings-subbuild/CMakeFiles/bindings-populate-complete	78567e04cef580c
+16791	16872	8194940644063367	D:/image-overlay/build-android64/_deps/bindings-subbuild/bindings-populate-prefix/src/bindings-populate-stamp/bindings-populate-done	78567e04cef580c
