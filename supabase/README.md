@@ -50,6 +50,6 @@ Project Supabase harus dibuat oleh pemilik. Jalankan setup dengan Project Ref da
 
 ## Email confirmation dan website
 
-Email signup diarahkan ke `https://mimiixann-bit.github.io/image-overlay/confirmed.html`. Halaman GitHub Pages berada di folder `docs/`; aktifkan melalui repository **Settings → Pages → Build and deployment → Deploy from a branch**, pilih `main` dan folder `/docs`. URL redirect harus tetap terdaftar pada Auth URL Configuration di Supabase.
+Email signup diarahkan ke halaman konfirmasi bermerek yang di-host sebagai Supabase Edge Function; repository tetap privat dan link tidak memakai localhost.
 
 Template bawaan dapat tetap menampilkan pengirim `Supabase Auth`. Mengubah nama/alamat pengirim menjadi Image Overlay memerlukan SMTP khusus dengan domain pengirim yang diverifikasi. Pada project Supabase Free yang dibuat setelah 3 Juni 2026, template email juga tidak dapat dikustomisasi selama masih memakai layanan email bawaan. Jangan gunakan alamat pengirim yang bukan milik Anda.

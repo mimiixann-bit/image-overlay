@@ -29,16 +29,31 @@ namespace {
         float x, y, width, height;
     };
 
-    constexpr Tile kTiles[] = {
-        {0.000f, 0.680f, 0.124f, 0.320f}, {0.148f, 0.685f, 0.246f, 0.315f},
-        {0.414f, 0.905f, 0.319f, 0.095f}, {0.754f, 0.619f, 0.246f, 0.381f},
-        {0.414f, 0.456f, 0.237f, 0.422f}, {0.215f, 0.342f, 0.178f, 0.310f},
-        {0.724f, 0.284f, 0.276f, 0.307f}, {0.000f, 0.284f, 0.197f, 0.150f},
-        {0.414f, 0.000f, 0.237f, 0.424f}, {0.215f, 0.000f, 0.179f, 0.314f},
-        {0.000f, 0.467f, 0.055f, 0.187f}, {0.084f, 0.467f, 0.106f, 0.187f},
-        {0.670f, 0.752f, 0.065f, 0.122f}, {0.670f, 0.615f, 0.065f, 0.117f},
-        {0.754f, 0.000f, 0.246f, 0.284f},
-    };
+    // GD-style varied square/rectangular mosaic on a 12x8 grid (zero gaps, zero overlaps)
+    // so custom backdrops look like authentic Geometry Dash block-collage backgrounds.
+    constexpr int kGridCols = 12;
+    constexpr int kGridRows = 8;
+    constexpr int kGridCellCount = 14;
+
+    std::vector<Tile> buildGridTiles() {
+        struct Cell { int x, y, w, h; };
+        static constexpr Cell kCells[kGridCellCount] = {
+            {0, 4, 3, 4}, {3, 5, 2, 3}, {5, 4, 3, 4}, {8, 6, 2, 2}, {10, 4, 2, 4},
+            {3, 3, 2, 2}, {8, 4, 2, 2}, {0, 2, 3, 2}, {2, 0, 3, 3}, {5, 2, 2, 2},
+            {7, 0, 3, 4}, {10, 0, 2, 4}, {0, 0, 2, 2}, {5, 0, 2, 2},
+        };
+        std::vector<Tile> tiles;
+        tiles.reserve(kGridCellCount);
+        for (auto const& c : kCells) {
+            tiles.push_back(Tile{
+                static_cast<float>(c.x) / kGridCols,
+                static_cast<float>(c.y) / kGridRows,
+                static_cast<float>(c.w) / kGridCols,
+                static_cast<float>(c.h) / kGridRows,
+            });
+        }
+        return tiles;
+    }
 
     void removeSavedFile(std::string const& name);
 
@@ -109,7 +124,7 @@ namespace {
     }
 
     void setBackgrounds(std::vector<asp::fs::Path> const& sources, bool menu) {
-        size_t count = std::min(sources.size(), std::size(kTiles));
+        size_t count = std::min(sources.size(), static_cast<size_t>(kGridCellCount));
         if (count == 0) return;
 
         auto mod = Mod::get();
@@ -164,6 +179,8 @@ namespace {
         }
     }
 
+    constexpr char kExperimentalWarningKey[] = "custom_backdrop_warning_seen";
+
     void pickBackgrounds(bool menu) {
         static auto* menuTask = new async::TaskHolder<file::PickManyResult>();
         static auto* levelTask = new async::TaskHolder<file::PickManyResult>();
@@ -178,24 +195,69 @@ namespace {
                     return;
                 }
                 auto selected = result.unwrap();
-                if (!selected.empty()) setBackgrounds(selected, menu);
+                if (selected.empty()) return;
+                setBackgrounds(selected, menu);
             });
     }
 
-    CCNode* createImageTiles(std::vector<std::string> const& names) {
+    class BackdropNode : public CCNode {
+    public:
+        CCSprite* m_bgRef = nullptr;
+        std::vector<CCSprite*> m_sprites;
+
+        static BackdropNode* create() {
+            auto ret = new BackdropNode();
+            if (ret->init()) {
+                ret->autorelease();
+                return ret;
+            }
+            CC_SAFE_DELETE(ret);
+            return nullptr;
+        }
+
+        void bindBackground(CCSprite* bg) {
+            m_bgRef = bg;
+            if (bg) {
+                this->syncTint();
+                this->scheduleUpdate();
+            }
+        }
+
+        void syncTint() {
+            if (!m_bgRef) return;
+            auto c = m_bgRef->getColor();
+            ccColor3B tinted{
+                static_cast<GLubyte>((static_cast<int>(c.r) * 3 + 255) / 4),
+                static_cast<GLubyte>((static_cast<int>(c.g) * 3 + 255) / 4),
+                static_cast<GLubyte>((static_cast<int>(c.b) * 3 + 255) / 4)
+            };
+            for (auto* spr : m_sprites) {
+                if (spr) spr->setColor(tinted);
+            }
+        }
+
+        void update(float) override {
+            this->syncTint();
+        }
+    };
+
+    BackdropNode* createImageTiles(std::vector<std::string> const& names) {
         auto screenSize = CCDirector::get()->getWinSize();
         if (names.empty() || screenSize.width <= 0.f || screenSize.height <= 0.f) return nullptr;
 
-        auto root = CCNode::create();
+        auto root = BackdropNode::create();
+        if (!root) return nullptr;
         root->setContentSize(screenSize);
         root->setAnchorPoint({0.f, 0.f});
         root->ignoreAnchorPointForPosition(false);
 
         auto borders = CCDrawNode::create();
-        root->addChild(borders, 1);
-        size_t count = std::min(names.size(), std::size(kTiles));
+        root->addChild(borders, 2);
+        auto tiles = buildGridTiles();
+        size_t count = tiles.size();
         for (size_t i = 0; i < count; ++i) {
-            auto path = Mod::get()->getSaveDir() / names[i];
+            auto const& name = names[i % names.size()];
+            auto path = Mod::get()->getSaveDir() / name;
             auto source = CCSprite::create(path.string().c_str());
             if (!source) {
                 log::error("Could not load custom background '{}'", path.string());
@@ -205,7 +267,7 @@ namespace {
             auto imageSize = source->getContentSize();
             if (!texture || imageSize.width <= 0.f || imageSize.height <= 0.f) continue;
 
-            auto const& tile = kTiles[i];
+            auto const& tile = tiles[i];
             float width = screenSize.width * tile.width;
             float height = screenSize.height * tile.height;
             float centerX = screenSize.width * (tile.x + tile.width * 0.5f);
@@ -227,8 +289,10 @@ namespace {
             float scale = std::max(width / imageSize.width, height / imageSize.height);
             image->setScale(scale);
             image->setPosition({width * 0.5f, height * 0.5f});
+            image->setOpacity(225);
             clip->addChild(image);
-            root->addChild(clip);
+            root->addChild(clip, 1);
+            root->m_sprites.push_back(image);
 
             CCPoint outline[] = {
                 {centerX - width * 0.5f, centerY - height * 0.5f},
@@ -236,7 +300,7 @@ namespace {
                 {centerX + width * 0.5f, centerY + height * 0.5f},
                 {centerX - width * 0.5f, centerY + height * 0.5f}
             };
-            borders->drawPolygon(outline, 4, {0.f, 0.f, 0.f, 0.f}, 1.25f, {0.9f, 0.9f, 1.f, 0.38f});
+            borders->drawPolygon(outline, 4, {0.f, 0.f, 0.f, 0.f}, 1.5f, {0.06f, 0.08f, 0.14f, 0.55f});
         }
         return root;
     }
@@ -272,6 +336,11 @@ void pickLevelBackground() {
     pickBackgrounds(false);
 }
 
+void addBackgroundFromPath(std::string const& path, bool menu) {
+    if (path.empty()) return;
+    setBackgrounds({asp::fs::Path(path)}, menu);
+}
+
 void clearMenuBackground() {
     auto previous = savedFiles(true);
     Mod::get()->setSavedValue<std::vector<std::string>>(kMenuKey, {});
@@ -290,17 +359,21 @@ void clearLevelBackground() {
 
 void applyMenuBackground(MenuLayer* layer) {
     if (!layer) return;
+    auto menuBg = layer->getChildByID("main-menu-bg");
+    CCNode* targetParent = menuBg ? menuBg : static_cast<CCNode*>(layer);
     auto names = existingFiles(true);
     if (names.empty()) {
         removeCustomChild(layer, kMenuNodeID);
+        if (menuBg) removeCustomChild(menuBg, kMenuNodeID);
         return;
     }
 
     auto tiles = createImageTiles(names);
     if (!tiles) return;
     removeCustomChild(layer, kMenuNodeID);
+    if (menuBg) removeCustomChild(menuBg, kMenuNodeID);
     tiles->setID(kMenuNodeID);
-    layer->addChild(tiles, -1);
+    targetParent->addChild(tiles, menuBg ? 0 : -1);
 }
 
 void applyLevelBackground(GJBaseGameLayer* layer) {
@@ -316,8 +389,9 @@ void applyLevelBackground(GJBaseGameLayer* layer) {
     auto tiles = createImageTiles(names);
     if (!tiles) return;
     removeCustomChild(parent, kLevelNodeID);
-    int zOrder = background ? background->getZOrder() : -100;
+    int zOrder = background ? background->getZOrder() + 1 : -99;
     tiles->setID(kLevelNodeID);
+    tiles->bindBackground(background);
     parent->addChild(tiles, zOrder);
 }
 

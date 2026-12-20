@@ -643,7 +643,7 @@ void colorRefine(std::vector<float> I[3], std::vector<float>& P, int W, int H, s
 // Dari peta peluang jaringan ke alpha resolusi penuh, tepi menempel ke gambar asli.
 std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap const& pm, Quality quality) {
     bool precise = quality == Quality::Precise;
-    float maxSide = precise ? 2400.f : 1000.f;
+    float maxSide = precise ? 2400.f : 1600.f;
     float s = std::min(1.f, maxSide / (float)std::max(w, h));
     int mw = std::max(8, (int)std::lround(w * s)), mh = std::max(8, (int)std::lround(h * s));
     size_t N = (size_t)mw * mh;
@@ -667,9 +667,50 @@ std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap 
         }
     }
     prior = p;
-    colorRefine(I, p, mw, mh, precise ? 12000 : 6000);
+    colorRefine(I, p, mw, mh, precise ? 16000 : 10000);
     int r = std::max(3, std::max(mw, mh) / (precise ? 110 : 90));
-    guidedFilterColor(I, p, mw, mh, r, precise ? 5e-5f : 2e-4f);
+    guidedFilterColor(I, p, mw, mh, r, precise ? 4e-5f : 1e-4f);
+    guidedFilterColor(I, p, mw, mh, std::max(2, r / 2), 1e-5f);
+
+    // Local Trimap Color Matting on uncertain boundary pixels (recovers fine hair & crisp lineart)
+    {
+        std::vector<float> pMatted = p;
+        const int rad = precise ? 7 : 5;
+        for (int y = 0; y < mh; y++) {
+            for (int x = 0; x < mw; x++) {
+                size_t i = (size_t)y * mw + x;
+                if (p[i] <= 0.06f || p[i] >= 0.94f) continue;
+
+                float fr = 0.f, fg = 0.f, fb = 0.f; int fc = 0;
+                float br = 0.f, bg = 0.f, bb = 0.f; int bc = 0;
+                int y0 = std::max(0, y - rad), y1 = std::min(mh - 1, y + rad);
+                int x0 = std::max(0, x - rad), x1 = std::min(mw - 1, x + rad);
+                for (int yy = y0; yy <= y1; yy += 2) {
+                    for (int xx = x0; xx <= x1; xx += 2) {
+                        size_t j = (size_t)yy * mw + xx;
+                        if (p[j] >= 0.92f) {
+                            fr += I[0][j]; fg += I[1][j]; fb += I[2][j]; fc++;
+                        } else if (p[j] <= 0.08f) {
+                            br += I[0][j]; bg += I[1][j]; bb += I[2][j]; bc++;
+                        }
+                    }
+                }
+                if (fc >= 2 && bc >= 2) {
+                    fr /= fc; fg /= fc; fb /= fc;
+                    br /= bc; bg /= bc; bb /= bc;
+                    float dr = fr - br, dg = fg - bg, db = fb - bb;
+                    float denom = dr * dr + dg * dg + db * db;
+                    if (denom > 0.008f) {
+                        float num = (I[0][i] - br) * dr + (I[1][i] - bg) * dg + (I[2][i] - bb) * db;
+                        float alphaMat = std::clamp(num / denom, 0.f, 1.f);
+                        pMatted[i] = std::clamp(0.42f * p[i] + 0.58f * alphaMat, 0.f, 1.f);
+                    }
+                }
+            }
+        }
+        p.swap(pMatted);
+    }
+
     for (auto& v : I) std::vector<float>().swap(v);
 
     // buang bintik kecil yang tidak yakin (sisa latar yang lolos)
@@ -705,7 +746,7 @@ std::vector<uint8_t> refineToFullRes(uint8_t const* rgba, int w, int h, ProbMap 
             float tx = std::clamp(fx - x0, 0.f, 1.f);
             float f = (p[(size_t)y0 * mw + x0] * (1 - tx) + p[(size_t)y0 * mw + x1] * tx) * (1 - ty) +
                       (p[(size_t)y1 * mw + x0] * (1 - tx) + p[(size_t)y1 * mw + x1] * tx) * ty;
-            out[(size_t)y * w + x] = (uint8_t)std::lround(smoothstep(0.22f, 0.78f, f) * 255.f);
+            out[(size_t)y * w + x] = (uint8_t)std::lround(smoothstep(0.28f, 0.72f, f) * 255.f);
         }
     }
     return out;
@@ -884,6 +925,41 @@ std::vector<uint8_t> cutSubject(uint8_t const* rgba, int w, int h, Quality quali
         return {};
     }
     return legacyCut(rgba, w, h);
+}
+
+void decontaminateEdges(uint8_t* rgba, int w, int h) {
+    if (!rgba || w < 4 || h < 4) return;
+    std::vector<uint8_t> orig(rgba, rgba + (size_t)w * h * 4);
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            size_t i = ((size_t)y * w + x) * 4;
+            uint8_t a = orig[i + 3];
+            if (a < 8 || a >= 246) continue;
+
+            float sr = 0.f, sg = 0.f, sb = 0.f, sw = 0.f;
+            int y0 = std::max(0, y - 3), y1 = std::min(h - 1, y + 3);
+            int x0 = std::max(0, x - 3), x1 = std::min(w - 1, x + 3);
+            for (int yy = y0; yy <= y1; yy++) {
+                for (int xx = x0; xx <= x1; xx++) {
+                    size_t j = ((size_t)yy * w + xx) * 4;
+                    if (orig[j + 3] < 246) continue;
+                    float d2 = (float)((xx - x) * (xx - x) + (yy - y) * (yy - y)) + 0.5f;
+                    float weight = 1.f / d2;
+                    sr += orig[j + 0] * weight;
+                    sg += orig[j + 1] * weight;
+                    sb += orig[j + 2] * weight;
+                    sw += weight;
+                }
+            }
+            if (sw > 0.f) {
+                float fr = sr / sw, fg = sg / sw, fb = sb / sw;
+                float blend = 1.f - (float)a / 255.f;
+                rgba[i + 0] = (uint8_t)std::clamp((int)std::lround(orig[i + 0] * (1.f - blend) + fr * blend), 0, 255);
+                rgba[i + 1] = (uint8_t)std::clamp((int)std::lround(orig[i + 1] * (1.f - blend) + fg * blend), 0, 255);
+                rgba[i + 2] = (uint8_t)std::clamp((int)std::lround(orig[i + 2] * (1.f - blend) + fb * blend), 0, 255);
+            }
+        }
+    }
 }
 
 } // namespace seg

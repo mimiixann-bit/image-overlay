@@ -24,7 +24,16 @@ protected:
     CCNode* m_infoPages[2] = {};
     CCNode* m_galleryPages[3] = {};
     std::vector<CCMenuItem*> m_subItems[5];
+    std::vector<CCMenuItem*> m_infoSubItems[2];
+    std::vector<CCMenuItem*> m_aiAgentItems;
+    std::vector<CCMenuItemToggler*> m_aiAgentChips;
+    int m_aiAgent = 0; // 0=Chat(Auto), 1=Pollinations, 2=Image, 3=GIF, 4=Video
     std::vector<CCMenuItem*> m_gallerySubItems[3];
+    std::vector<CCMenuItem*> m_galleryAccountSignedOutItems;
+    std::vector<CCMenuItem*> m_galleryAccountSignedInItems;
+    CCNode* m_accountSignedOutGroup = nullptr;
+    CCNode* m_accountSignedInGroup = nullptr;
+    ui::Label* m_accountUserLabel = nullptr;
     std::vector<CCMenuItem*> m_galleryBrowseRows;
     std::vector<std::pair<std::string, CCNode*>> m_galleryThumbnailTargets;
     std::vector<community::ImageItem> m_galleryItems;
@@ -45,11 +54,13 @@ protected:
     TextInput* m_aiInput = nullptr;
     TextInput* m_communityEmailInput = nullptr;
     TextInput* m_communityPasswordInput = nullptr;
-    TextInput* m_communityUrlInput = nullptr;
-    TextInput* m_communityKeyInput = nullptr;
+    TextInput* m_discordTokenInput = nullptr;
     TextInput* m_galleryFilterInput = nullptr;
     TextInput* m_uploadTitleInput = nullptr;
+    TextInput* m_uploadCaptionInput = nullptr;
     TextInput* m_uploadTagsInput = nullptr;
+    std::string m_editingImageId;
+    CCMenuItem* m_uploadCancelBtn = nullptr;
     ui::Label* m_aiStatus = nullptr;
     ui::Label* m_communityStatus = nullptr;
     ui::Label* m_galleryStatus = nullptr;
@@ -138,18 +149,24 @@ protected:
     void onLayerDown(CCObject*);
     void onLanguage(CCObject*);
     void onAiSend(CCObject*);
+    void onAiAgent(CCObject*);
     void onCommunityBrowse(CCObject*);
     void onCommunityPagePrev(CCObject*);
     void onCommunityPageNext(CCObject*);
     void onCommunitySelect(CCObject*);
+    void onCommunityEditRow(CCObject*);
+    void onCommunityDeleteRow(CCObject*);
+    void onCommunityCancelEdit(CCObject*);
     void onCommunityTagToggle(CCObject*);
     void onCommunitySafetyToggle(CCObject*);
     void onCommunityUpload(CCObject*);
     void onCommunityLogin(CCObject*);
     void onCommunityRegister(CCObject*);
+    void onCommunityDiscord(CCObject*);
+    void onCommunityDiscordVerify(CCObject*);
     void onCommunitySignOut(CCObject*);
+    void refreshAccountState();
     void onCompactToggle(CCObject*);
-    void onCommunityConnect(CCObject*);
 public:
     static OverlayPopup* create();
     static void toggle();         // buka kalau tertutup, tutup kalau terbuka

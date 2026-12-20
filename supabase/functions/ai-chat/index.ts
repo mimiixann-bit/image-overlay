@@ -33,8 +33,10 @@ async function requestProvider(
   try {
     const response = await fetch(url, init);
     if (!response.ok) {
-      failures.push(`${name}: HTTP ${response.status}`);
-      console.error(`AI provider ${name} returned HTTP ${response.status}.`);
+      const text = await response.text().catch(() => "");
+      const short = text.length > 180 ? `${text.slice(0, 180)}...` : text;
+      failures.push(`${name}: HTTP ${response.status}${short ? ` - ${short}` : ""}`);
+      console.error(`AI provider ${name} returned HTTP ${response.status}: ${text}`);
       return undefined;
     }
 
@@ -52,33 +54,63 @@ async function requestProvider(
   return undefined;
 }
 
-async function consumeQuota(request: Request): Promise<boolean> {
+type QuotaResult = { ok: true } | { ok: false; reason: string };
+
+async function consumeQuota(request: Request): Promise<QuotaResult> {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const address = request.headers.get("cf-connecting-ip") ??
+  const supabaseUrl = Deno.env.get("SUPABASE_URL")?.replace(/\/+$/, "");
+  if (!serviceKey || !supabaseUrl) {
+    // Fail-open if service credentials are not set so free AI still works.
+    return { ok: true };
+  }
+
+  // Prefer per-client header or auth token hash, then IP, so users don't collide on a shared bucket.
+  const clientHeader = request.headers.get("x-client-id")?.trim();
+  const authHeader = request.headers.get("authorization")?.trim();
+  const ip = request.headers.get("cf-connecting-ip") ??
     request.headers.get("x-real-ip") ??
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (!serviceKey || !supabaseUrl || !address) return false;
+
+  const identity = clientHeader || (authHeader ? authHeader.slice(-24) : "") || ip;
+  if (!identity) {
+    return { ok: true };
+  }
 
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(`${serviceKey}:${address}`),
+    new TextEncoder().encode(`${serviceKey}:${identity}`),
   );
   const clientHash = Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 
-  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/consume_ai_chat_quota`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${serviceKey}`,
-      apikey: serviceKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ p_client_hash: clientHash }),
-  });
-  if (!response.ok) return false;
-  return await response.json() === true;
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/rest/v1/rpc/consume_ai_chat_quota`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ p_client_hash: clientHash }),
+    });
+  } catch {
+    // Fail-open on transient DB network errors.
+    return { ok: true };
+  }
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    console.warn(`consume_ai_chat_quota RPC skipped: HTTP ${response.status} ${text}`);
+    return { ok: true };
+  }
+
+  const allowed = await response.json();
+  if (allowed !== true) {
+    return { ok: false, reason: "You're sending messages too quickly. Please wait a moment and try again." };
+  }
+  return { ok: true };
 }
 
 Deno.serve(async (request: Request) => {
@@ -88,8 +120,9 @@ Deno.serve(async (request: Request) => {
   if (request.method !== "POST") return errorResponse("Method not allowed", 405);
 
   try {
-    if (!await consumeQuota(request)) {
-      return errorResponse("AI request limit reached or the service is not configured.", 429);
+    const quota = await consumeQuota(request);
+    if (!quota.ok) {
+      return errorResponse(quota.reason, 429);
     }
 
     const body = await request.json();
@@ -120,18 +153,26 @@ Deno.serve(async (request: Request) => {
       return { role: message.role, content: message.content };
     });
 
+    const requestedAgent =
+      typeof body === "object" && body !== null && "agent" in body && typeof body.agent === "string"
+        ? body.agent.toLowerCase()
+        : "auto";
+
     const providerMessages = [
       {
         role: "system",
-        content: "You are a helpful assistant inside the Image Overlay mod. Keep responses concise and safe.",
+        content: "You are a helpful assistant inside the Image Overlay Geometry Dash mod. Keep responses concise, helpful, and safe.",
       },
       ...messages,
     ];
 
     let content: string | undefined;
     const failures: string[] = [];
+    const want = (name: string) => requestedAgent === "auto" || requestedAgent === name;
+
     const openRouterKey = Deno.env.get("OPENROUTER_API_KEY");
-    if (openRouterKey) {
+    if (!content && openRouterKey && want("openrouter")) {
+      const orModel = Deno.env.get("OPENROUTER_MODEL") || "nvidia/nemotron-3.5-lightning:free";
       content = await requestProvider(
         "OpenRouter",
         "https://openrouter.ai/api/v1/chat/completions",
@@ -140,11 +181,11 @@ Deno.serve(async (request: Request) => {
           headers: {
             Authorization: `Bearer ${openRouterKey}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/mimiixann-bit/image-overlay",
+            "HTTP-Referer": "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website",
             "X-Title": "Image Overlay",
           },
           body: JSON.stringify({
-            model: "openrouter/free",
+            model: orModel,
             max_tokens: 1024,
             messages: providerMessages,
           }),
@@ -154,36 +195,7 @@ Deno.serve(async (request: Request) => {
       );
     }
 
-    if (!content) {
-      const freeUrl = Deno.env.get("FREE_LLM_API_URL");
-      const freeKey = Deno.env.get("FREE_LLM_API_KEY");
-      if (freeUrl && freeKey) {
-        content = await requestProvider(
-          "FreeLLMAPI",
-          freeUrl,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${freeKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: Deno.env.get("FREE_LLM_MODEL") || "free",
-              max_tokens: 1024,
-              messages: providerMessages,
-            }),
-          },
-          [
-            ["choices", 0, "message", "content"],
-            ["response"],
-            ["text"],
-          ],
-          failures,
-        );
-      }
-    }
-
-    if (!content) {
+    if (!content && want("groq")) {
       const groqKey = Deno.env.get("GROQ_API_KEY");
       if (groqKey) {
         content = await requestProvider(
@@ -196,7 +208,7 @@ Deno.serve(async (request: Request) => {
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: Deno.env.get("GROQ_MODEL") || "llama-3.3-70b-versatile",
+              model: Deno.env.get("GROQ_MODEL") || "openai/gpt-oss-120b",
               max_tokens: 1024,
               messages: providerMessages,
             }),
@@ -207,7 +219,35 @@ Deno.serve(async (request: Request) => {
       }
     }
 
-    if (!content) {
+    if (!content && want("gemini")) {
+      const googleKey = Deno.env.get("GOOGLE_API_KEY");
+      if (googleKey) {
+        const model = Deno.env.get("GOOGLE_MODEL") || "gemini-3.6-flash";
+        content = await requestProvider(
+          "Google",
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(googleKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: providerMessages
+                .filter((message) => message.role !== "system")
+                .map((message) => ({
+                  role: message.role === "assistant" ? "model" : "user",
+                  parts: [{ text: message.content }],
+                })),
+              systemInstruction: {
+                parts: [{ text: providerMessages[0].content }],
+              },
+            }),
+          },
+          [["candidates", 0, "content", "parts", 0, "text"]],
+          failures,
+        );
+      }
+    }
+
+    if (!content && want("mistral")) {
       const mistralKey = Deno.env.get("MISTRAL_API_KEY");
       if (mistralKey) {
         content = await requestProvider(
@@ -229,33 +269,45 @@ Deno.serve(async (request: Request) => {
           failures,
         );
       }
+    }
 
-      if (!content) {
-        const googleKey = Deno.env.get("GOOGLE_API_KEY");
-        if (googleKey) {
-          const model = Deno.env.get("GOOGLE_MODEL") || "gemini-2.0-flash";
-          content = await requestProvider(
-            "Google",
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(googleKey)}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: providerMessages
-                  .filter((message) => message.role !== "system")
-                  .map((message) => ({
-                    role: message.role === "assistant" ? "model" : "user",
-                    parts: [{ text: message.content }],
-                  })),
-                systemInstruction: {
-                  parts: [{ text: providerMessages[0].content }],
-                },
-              }),
-            },
-            [["candidates", 0, "content", "parts", 0, "text"]],
-            failures,
-          );
+    // Free keyless fallback via AI Horde text generation (no IP rate-limit wall)
+    if (!content) {
+      try {
+        const chatPrompt = providerMessages
+          .map((m) => `${m.role === "system" ? "System" : m.role === "assistant" ? "Assistant" : "User"}: ${m.content}`)
+          .join("\n") + "\nAssistant:";
+        const submit = await fetch("https://aihorde.net/api/v2/generate/text/async", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: "0000000000",
+            "Client-Agent": "ImageOverlay:1.4:mimiixann",
+          },
+          body: JSON.stringify({
+            prompt: chatPrompt,
+            params: { max_length: 256, max_context_length: 2048, temperature: 0.7 },
+          }),
+        });
+        if (submit.ok) {
+          const { id } = await submit.json();
+          if (id) {
+            for (let attempt = 0; attempt < 18; attempt++) {
+              await new Promise((r) => setTimeout(r, 1200));
+              const statusRes = await fetch(`https://aihorde.net/api/v2/generate/text/status/${id}`);
+              if (!statusRes.ok) continue;
+              const statusData = await statusRes.json();
+              if (statusData.done && Array.isArray(statusData.generations) && statusData.generations[0]?.text) {
+                content = String(statusData.generations[0].text).trim();
+                break;
+              }
+            }
+          }
+        } else {
+          failures.push(`AIHorde: HTTP ${submit.status}`);
         }
+      } catch {
+        failures.push("AIHorde: network error");
       }
     }
 

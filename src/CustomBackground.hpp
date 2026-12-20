@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 
 class GJBaseGameLayer;
 class MenuLayer;
@@ -10,6 +11,7 @@ namespace custombg {
     int levelBackgroundCount();
     void pickMenuBackground();
     void pickLevelBackground();
+    void addBackgroundFromPath(std::string const& path, bool menu);
     void clearMenuBackground();
     void clearLevelBackground();
     void applyMenuBackground(MenuLayer* layer);

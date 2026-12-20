@@ -641,6 +641,9 @@ Ref<CCTexture2D> ImageOverlay::compose(Layer& L) {
             }
             out[i * 4 + 3] = (uint8_t)((out[i * 4 + 3] * a + 127) / 255);
         }
+        if (useCut && L.s.bgTransp >= 95) {
+            seg::decontaminateEdges(out.data(), L.w, L.h);
+        }
     }
     auto tex = new CCTexture2D();
     if (!tex->initWithData(out.data(), kCCTexture2DPixelFormat_RGBA8888, L.w, L.h, CCSize((float)L.w, (float)L.h))) {

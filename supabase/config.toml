@@ -1,10 +1,27 @@
 project_id = "image-overlay-community"
 
 [auth]
-site_url = "https://mimiixann-bit.github.io/image-overlay"
-additional_redirect_urls = ["https://mimiixann-bit.github.io/image-overlay/confirmed.html"]
+site_url = "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website"
+additional_redirect_urls = [
+  "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website",
+  "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website#confirm",
+  "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website#auth-callback"
+]
+
+[auth.email.template.confirmation]
+subject = "Verify your Image Overlay account"
+content_path = "./supabase/templates/confirmation.html"
+
+[functions.website]
+verify_jwt = false
 
 [functions.ai-chat]
+verify_jwt = false
+
+[functions.ai-image]
+verify_jwt = false
+
+[functions.email-confirmation]
 verify_jwt = false
 
 [functions.ai-tags]
