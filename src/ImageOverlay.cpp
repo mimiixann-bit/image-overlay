@@ -908,7 +908,7 @@ void ImageOverlay::setVideoTrimStartToPosition() {
     if (!L.videoPlayer) return;
     int64_t duration = L.videoPlayer->durationUs();
     if (duration <= 0) return;
-    int64_t pos = std::clamp(L.videoPlayer->positionUs(), 0LL, duration);
+    int64_t pos = std::clamp(L.videoPlayer->positionUs(), int64_t{0}, duration);
     L.s.videoTrimStart = (float)pos / (float)duration;
     if (L.s.videoTrimEnd < L.s.videoTrimStart) L.s.videoTrimEnd = L.s.videoTrimStart;
     L.videoPlayer->setTrim(pos, (int64_t)std::llround(duration * L.s.videoTrimEnd));
@@ -920,7 +920,7 @@ void ImageOverlay::setVideoTrimEndToPosition() {
     if (!L.videoPlayer) return;
     int64_t duration = L.videoPlayer->durationUs();
     if (duration <= 0) return;
-    int64_t pos = std::clamp(L.videoPlayer->positionUs(), 0LL, duration);
+    int64_t pos = std::clamp(L.videoPlayer->positionUs(), int64_t{0}, duration);
     L.s.videoTrimEnd = (float)pos / (float)duration;
     if (L.s.videoTrimEnd < L.s.videoTrimStart) L.s.videoTrimStart = L.s.videoTrimEnd;
     L.videoPlayer->setTrim((int64_t)std::llround(duration * L.s.videoTrimStart), pos);

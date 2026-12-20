@@ -345,7 +345,7 @@ void Player::toggleMuted() { m_muted = !m_muted.load(); }
 
 void Player::setTrim(int64_t startUs, int64_t endUs) {
     int64_t duration = std::max<int64_t>(m_durationUs, 1);
-    m_trimStartUs = std::clamp(startUs, 0LL, duration);
+    m_trimStartUs = std::clamp(startUs, int64_t{0}, duration);
     m_trimEndUs = std::clamp(endUs, m_trimStartUs, duration);
     if (m_trimEndUs <= m_trimStartUs) m_trimEndUs = duration;
 }
