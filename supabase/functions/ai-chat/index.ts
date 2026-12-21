@@ -181,7 +181,7 @@ Deno.serve(async (request: Request) => {
           headers: {
             Authorization: `Bearer ${openRouterKey}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website",
+            "HTTP-Referer": "https://image-overlay-site.mimiixann.workers.dev/",
             "X-Title": "Image Overlay",
           },
           body: JSON.stringify({

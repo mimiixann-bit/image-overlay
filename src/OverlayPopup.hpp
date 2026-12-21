@@ -167,6 +167,8 @@ protected:
     void onCommunitySignOut(CCObject*);
     void refreshAccountState();
     void onCompactToggle(CCObject*);
+    void onPickBallImage(CCObject*);
+    void onClearBallImage(CCObject*);
 public:
     static OverlayPopup* create();
     static void toggle();         // buka kalau tertutup, tutup kalau terbuka

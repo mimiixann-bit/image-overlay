@@ -43,6 +43,9 @@ void signOut();
 void chat(std::vector<std::pair<std::string, std::string>> const& messages,
           std::string const& agent, ChatCallback callback);
 void generateMedia(std::string const& prompt, std::string const& kind, ResultCallback callback);
+void removeBackground(std::string const& filePath, std::string const& quality,
+                      std::function<void(bool success, std::string const& message,
+                                         std::vector<uint8_t> const& pngBytes)> callback);
 void browse(BrowseCallback callback);
 void preview(std::string const& id, std::string const& objectPath, bool nsfw,
              PreviewCallback callback);

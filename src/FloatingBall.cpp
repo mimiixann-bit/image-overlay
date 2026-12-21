@@ -1,10 +1,16 @@
 #include "FloatingBall.hpp"
 #include "Ui.hpp"
+#include "FilePath.hpp"
 #include "ImageOverlay.hpp"
+#include "Lang.hpp"
 #include "OverlayPopup.hpp"
 #include <Geode/ui/OverlayManager.hpp>
+#include <Geode/utils/async.hpp>
+#include <Geode/utils/file.hpp>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
 
 #ifdef GEODE_IS_MOBILE
 static constexpr bool kBallDefault = true;
@@ -33,6 +39,62 @@ void FloatingBall::setWanted(bool on) {
     Mod::get()->setSavedValue("ball", on);
     refresh();
     ImageOverlay::get()->notifyChange();
+}
+
+bool FloatingBall::hasCustomImage() {
+    auto name = Mod::get()->getSavedValue<std::string>("ball_custom_image", "");
+    return !name.empty() && (Mod::get()->getSaveDir() / name).exists();
+}
+
+void FloatingBall::pickCustomImage() {
+    static auto* s_task = new async::TaskHolder<file::PickResult>();
+    file::FilePickOptions options;
+    options.filters.push_back({"Images", {"*.png", "*.jpg", "*.jpeg", "*.webp"}});
+    s_task->spawn(file::pick(file::PickMode::OpenFile, options), [](file::PickResult result) {
+        if (!result.isOk() || !result.unwrap()) return;
+        auto src = result.unwrap().value();
+        auto extOpt = src.extension();
+        std::string ext = extOpt ? std::string(*extOpt) : ".png";
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (ext.empty() || ext[0] != '.') ext = "." + ext;
+        if (ext == ".jpeg") ext = ".jpg";
+        if (ext != ".png" && ext != ".jpg" && ext != ".webp") {
+            lang::alert(lang::tr("Unsupported image"), lang::tr("Choose PNG, JPEG, or WebP."));
+            return;
+        }
+        auto name = "custom-ball" + ext;
+        auto dst = Mod::get()->getSaveDir() / name;
+        auto nativeSrc = fileutil::toStdPath(src);
+        auto nativeDst = fileutil::toStdPath(dst);
+        if (!nativeSrc || !nativeDst) return;
+        std::error_code ec;
+        std::filesystem::copy_file(*nativeSrc, *nativeDst, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) {
+            lang::alert(lang::tr("Error"), lang::tr("Could not copy the image."));
+            return;
+        }
+        CCTextureCache::get()->removeTextureForKey(dst.string().c_str());
+        Mod::get()->setSavedValue<std::string>("ball_custom_image", name);
+        FloatingBall::restyle();
+        ui::Toast::create("Custom floating ball applied!", 2.f)->show();
+    });
+}
+
+void FloatingBall::clearCustomImage() {
+    auto name = Mod::get()->getSavedValue<std::string>("ball_custom_image", "");
+    if (!name.empty()) {
+        auto dst = Mod::get()->getSaveDir() / name;
+        CCTextureCache::get()->removeTextureForKey(dst.string().c_str());
+        if (auto native = fileutil::toStdPath(dst)) {
+            std::error_code ec;
+            std::filesystem::remove(*native, ec);
+        }
+    }
+    Mod::get()->setSavedValue<std::string>("ball_custom_image", "");
+    FloatingBall::restyle();
+    ui::Toast::create("Floating ball reset to default.", 2.f)->show();
 }
 
 void FloatingBall::restyle() {

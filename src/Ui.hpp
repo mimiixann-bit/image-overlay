@@ -77,7 +77,8 @@ namespace ui {
     CCNode* arrowIcon(bool left, float size = 24.f);
     CCNode* ballIcon(float radius);                                   // ikon bola melayang
     CCMenuItemSpriteExtra* makeItem(CCNode* spr, CCObject* target, SEL_MenuHandler cb);
-    void popIn(CCNode* node, float from = -1.f);                      // animasi muncul/lepas (bouncy/halus sesuai tema)
+    void popIn(CCNode* node, float from = -1.f, float target = 1.f);    // animasi muncul/lepas (bouncy/halus sesuai tema)
+    void smoothIn(CCNode* node);                                        // animasi transisi tab halus (scale + ease)
 
     class SakuraEffect : public CCNode {
     public:

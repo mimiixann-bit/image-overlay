@@ -22,13 +22,15 @@ constexpr char const* kDefaultAnonKey =
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
     "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3cGJpcmp2cWtueWZvcWRtcHh0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3MTA3NzMsImV4cCI6MjExMzI4Njc3M30."
     "dmB_aI_onjcJFHy_3KisUzTth4TjLnCHiMiemSQOC0A";
-constexpr char const* kWebsiteUrl = "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website";
+constexpr char const* kWebsiteUrl = "https://image-overlay-site.mimiixann.workers.dev/";
 
 static async::TaskHolder<web::WebResponse>* s_loginTask =
     new async::TaskHolder<web::WebResponse>();
 static async::TaskHolder<web::WebResponse>* s_chatTask =
     new async::TaskHolder<web::WebResponse>();
 static async::TaskHolder<web::WebResponse>* s_mediaTask =
+    new async::TaskHolder<web::WebResponse>();
+static async::TaskHolder<web::WebResponse>* s_removeBgTask =
     new async::TaskHolder<web::WebResponse>();
 static async::TaskHolder<web::WebResponse>* s_browseTask =
     new async::TaskHolder<web::WebResponse>();
@@ -466,7 +468,7 @@ void chat(std::vector<std::pair<std::string, std::string>> const& messages,
     }
 
     s_chatTask->spawn(
-        request.post(trim(baseUrl()) + "/functions/v1/ai-chat"),
+        request.timeout(asp::Duration::fromSecs(60)).post(trim(baseUrl()) + "/functions/v1/ai-chat"),
         [callback](web::WebResponse response) mutable {
             if (!response.ok()) {
                 callback(false, authErrorMessage(response, "AI is unavailable. Try again later."));
@@ -503,6 +505,7 @@ void generateMedia(std::string const& prompt, std::string const& kind, ResultCal
         web::WebRequest()
             .header("apikey", anonKey())
             .header("Content-Type", "application/json")
+            .timeout(asp::Duration::fromSecs(120))
             .bodyJSON(body)
             .post(url),
         [callback, kind, isAnim](web::WebResponse response) mutable {
@@ -562,6 +565,44 @@ void generateMedia(std::string const& prompt, std::string const& kind, ResultCal
     );
 }
 
+void removeBackground(std::string const& filePath, std::string const& quality,
+                      std::function<void(bool success, std::string const& message,
+                                         std::vector<uint8_t> const& pngBytes)> callback) {
+    if (!configured()) {
+        callback(false, "Supabase is not configured.", {});
+        return;
+    }
+    auto binary = file::readBinary(asp::fs::Path(filePath));
+    if (!binary) {
+        callback(false, "Could not read image file for background removal.", {});
+        return;
+    }
+    auto mime = mimeForPath(filePath);
+    if (mime.empty()) mime = "image/png";
+    auto url = trim(baseUrl()) + "/functions/v1/remove-bg?quality=" + urlEncode(quality);
+
+    s_removeBgTask->spawn(
+        web::WebRequest()
+            .header("apikey", anonKey())
+            .header("Content-Type", mime)
+            .timeout(asp::Duration::fromSecs(90))
+            .body(std::move(binary.unwrap()))
+            .post(url),
+        [callback](web::WebResponse response) mutable {
+            if (!response.ok()) {
+                callback(false, authErrorMessage(response, "BiRefNet background removal failed."), {});
+                return;
+            }
+            auto data = response.data();
+            if (data.empty()) {
+                callback(false, "BiRefNet returned empty image data.", {});
+                return;
+            }
+            callback(true, "Background removed with BiRefNet.", data);
+        }
+    );
+}
+
 void browse(BrowseCallback callback) {
     if (!configured()) {
         callback(false, "Supabase is not configured.", {});
@@ -576,7 +617,8 @@ void browse(BrowseCallback callback) {
     auto request = web::WebRequest()
         .header("apikey", anonKey())
         .header("Accept", "application/json");
-    if (signedIn()) {
+    bool hadToken = signedIn();
+    if (hadToken) {
         request.header(
             "Authorization",
             "Bearer " + Mod::get()->getSavedValue<std::string>("community_token", ""));
@@ -584,7 +626,53 @@ void browse(BrowseCallback callback) {
 
     s_browseTask->spawn(
         request.get(url),
-        [callback](web::WebResponse response) mutable {
+        [callback, url, hadToken](web::WebResponse response) mutable {
+            if (!response.ok() && hadToken && response.code() == 401) {
+                // Saved token expired: fall back to anonymous SFW browse so gallery is never empty.
+                s_browseTask->spawn(
+                    web::WebRequest()
+                        .header("apikey", anonKey())
+                        .header("Accept", "application/json")
+                        .get(url),
+                    [callback](web::WebResponse retryRes) mutable {
+                        if (!retryRes.ok()) {
+                            callback(false, "Could not load the gallery.", {});
+                            return;
+                        }
+                        auto json = retryRes.json();
+                        if (!json) {
+                            callback(false, "The gallery response was invalid.", {});
+                            return;
+                        }
+                        auto array = json.unwrap().asArray();
+                        if (!array) {
+                            callback(false, "The gallery response was invalid.", {});
+                            return;
+                        }
+                        std::vector<ImageItem> items;
+                        for (auto const& row : array.unwrap()) {
+                            ImageItem item;
+                            item.id = row["id"].asString().unwrapOr("");
+                            item.ownerId = row["owner_id"].asString().unwrapOr("");
+                            item.title = row["title"].asString().unwrapOr("Untitled");
+                            item.caption = row["caption"].asString().unwrapOr("");
+                            item.objectPath = row["object_path"].asString().unwrapOr("");
+                            item.nsfw = row["is_nsfw"].asBool().unwrapOr(false);
+                            item.downloads = static_cast<int>(row["downloads"].asInt().unwrapOr(0));
+                            item.createdAt = row["created_at"].asString().unwrapOr("");
+                            if (auto tags = row["tags"].asArray()) {
+                                for (auto const& tag : tags.unwrap()) {
+                                    auto value = tag.asString().unwrapOr("");
+                                    if (!value.empty()) item.tags.push_back(value);
+                                }
+                            }
+                            if (!item.id.empty()) items.push_back(std::move(item));
+                        }
+                        callback(true, "Session expired (showing SFW). Sign in again for NSFW/upload.", items);
+                    }
+                );
+                return;
+            }
             if (!response.ok()) {
                 callback(false, "Could not load the gallery.", {});
                 return;

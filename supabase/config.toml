@@ -1,11 +1,11 @@
 project_id = "image-overlay-community"
 
 [auth]
-site_url = "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website"
+site_url = "https://image-overlay-site.mimiixann.workers.dev/"
 additional_redirect_urls = [
-  "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website",
-  "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website#confirm",
-  "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website#auth-callback"
+  "https://image-overlay-site.mimiixann.workers.dev/",
+  "https://image-overlay-site.mimiixann.workers.dev/#confirm",
+  "https://image-overlay-site.mimiixann.workers.dev/#auth-callback"
 ]
 
 [auth.email.template.confirmation]
@@ -19,6 +19,9 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.ai-image]
+verify_jwt = false
+
+[functions.remove-bg]
 verify_jwt = false
 
 [functions.email-confirmation]

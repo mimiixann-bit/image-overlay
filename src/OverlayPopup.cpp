@@ -68,13 +68,15 @@ namespace {
     };
 
     Palette const kPalettes[] = {
-        {"Prism",        {222, 107, 178}, {30, 22, 43}, {255, 245, 252}, {{255, 104, 132}, {255, 221, 110}, {119, 170, 255}}, false},
-        {"Daybreak",     {111, 190, 242}, {25, 31, 48}, {247, 246, 255}, {{111, 190, 242}, {241, 164, 196}, {255, 255, 255}}, false},
-        {"Cloudburst",   {93, 210, 218},  {20, 35, 46}, {238, 252, 255}, {{115, 193, 255}, {114, 232, 214}, {231, 248, 255}}, false},
-        {"Neon garden",  {176, 142, 255}, {29, 26, 43}, {249, 246, 255}, {{255, 224, 105}, {255, 255, 255}, {176, 142, 255}}, false},
-        {"Coral reef",   {255, 135, 120}, {42, 27, 34}, {255, 243, 239}, {{255, 128, 96}, {255, 177, 128}, {255, 218, 230}}, false},
-        {"Moonlight",    {171, 148, 255}, {24, 27, 45}, {240, 243, 255}, {{230, 120, 173}, {171, 148, 255}, {104, 190, 255}}, false},
-        {"Sakura",       {245, 151, 190}, {43, 27, 42}, {255, 241, 248}, {{255, 190, 213}, {255, 232, 239}, {226, 164, 203}}, true},
+        {"Aurora",       {98, 224, 198},  {16, 22, 34}, {238, 252, 250}, {{98, 224, 198}, {115, 168, 255}, {198, 130, 255}}, false},
+        {"Cyberpunk",    {255, 72, 168},  {18, 12, 30}, {255, 240, 252}, {{255, 72, 168}, {72, 232, 255}, {255, 230, 95}}, false},
+        {"Tokyo Night",  {122, 162, 247}, {22, 24, 38}, {224, 232, 255}, {{122, 162, 247}, {187, 154, 247}, {125, 207, 255}}, false},
+        {"Midnight Rose",{244, 114, 182}, {26, 16, 30}, {255, 241, 248}, {{244, 114, 182}, {192, 132, 252}, {253, 186, 116}}, false},
+        {"Oceanic",      {56, 189, 248},  {14, 26, 40}, {236, 250, 255}, {{56, 189, 248}, {45, 212, 191}, {129, 140, 248}}, false},
+        {"Sunset Glow",  {251, 146, 60},  {34, 20, 26}, {255, 244, 236}, {{251, 146, 60}, {244, 63, 94}, {253, 224, 71}}, false},
+        {"Emerald",      {52, 211, 153},  {14, 28, 26}, {236, 253, 245}, {{52, 211, 153}, {16, 185, 129}, {110, 231, 183}}, false},
+        {"Sakura",       {245, 151, 190}, {38, 22, 36}, {255, 241, 248}, {{255, 190, 213}, {255, 232, 239}, {226, 164, 203}}, true},
+        {"Obsidian",     {167, 139, 250}, {14, 14, 20}, {244, 244, 250}, {{167, 139, 250}, {244, 244, 250}, {100, 116, 139}}, false},
     };
 
     bool sameColor(ccColor3B a, ccColor3B b) {
@@ -523,10 +525,10 @@ bool OverlayPopup::init() {
 
     this->syncUI();
     this->switchTab(s_lastTab);
-    if (Mod::get()->getSavedValue<bool>("compact_menu", false)) {
-        m_mainLayer->setScale(0.78f);
-    }
-    if (!s_skipAnim) ui::popIn(m_mainLayer);
+    bool compact = Mod::get()->getSavedValue<bool>("compact_menu", false);
+    float targetScale = compact ? 0.78f : 1.f;
+    m_mainLayer->setScale(targetScale);
+    if (!s_skipAnim) ui::popIn(m_mainLayer, -1.f, targetScale);
     s_skipAnim = false;
     return true;
 }
@@ -773,14 +775,14 @@ void OverlayPopup::buildSettings() {
     m_swatch->setPosition({size.width - 24.f - 48.f, 29.f});
     m_subPages[0]->addChild(m_swatch);
 
-    auto paletteHint = ui::Label::create(lang::tr("Choose a palette"), 11.f, ui::kSubtext());
+    auto paletteHint = ui::Label::create(lang::tr("Choose a palette"), 10.5f, ui::kSubtext());
     paletteHint->setAnchorPoint({0.f, 0.5f});
-    paletteHint->setPosition({24.f, 159.f});
+    paletteHint->setPosition({24.f, 155.f});
     m_subPages[1]->addChild(paletteHint);
     for (int i = 0; i < (int)std::size(kPalettes); i++) {
         auto item = ui::makeItem(paletteNode(kPalettes[i], paletteSelected(kPalettes[i])), this, menu_selector(OverlayPopup::onPalette));
         item->setTag(i);
-        item->setPosition({68.f + (i % 3) * 132.f, 123.f - (i / 3) * 45.f});
+        item->setPosition({72.f + (i % 3) * 128.f, 126.f - (i / 3) * 44.f});
         m_buttonMenu->addChild(item);
         m_subItems[1].push_back(item);
     }
@@ -828,14 +830,15 @@ void OverlayPopup::buildSettings() {
     }
     m_compactToggle = this->addSubToggle(
         4, lang::tr("Compact menu"), menu_selector(OverlayPopup::onCompactToggle),
-        24.f, 64.f, 260.f);
+        24.f, 70.f, 200.f);
     m_compactToggle->toggle(Mod::get()->getSavedValue<bool>("compact_menu", false));
-    auto compactNote = ui::Label::create(
-        lang::tr("Scale down the menu to use less screen space."),
-        10.5f, ui::kSubtext(), 340.f);
-    compactNote->setAnchorPoint({0.f, 0.5f});
-    compactNote->setPosition({24.f, 34.f});
-    m_subPages[4]->addChild(compactNote);
+
+    auto ballLbl = ui::Label::create("Floating ball image", 11.f, ui::kSubtext());
+    ballLbl->setAnchorPoint({0.f, 0.5f});
+    ballLbl->setPosition({24.f, 34.f});
+    m_subPages[4]->addChild(ballLbl);
+    this->addSubButton(4, "Choose", ui::Style::Primary, menu_selector(OverlayPopup::onPickBallImage), 258.f, 34.f, 84.f, 24.f);
+    this->addSubButton(4, "Reset", ui::Style::Ghost, menu_selector(OverlayPopup::onClearBallImage), 336.f, 34.f, 60.f, 24.f);
 
     this->syncColor(true);
 }
@@ -955,6 +958,7 @@ void OverlayPopup::switchTab(int t) {
     for (int p = 0; p < kTabs; p++) {
         bool on = (p == t);
         m_pages[p]->setVisible(on);
+        if (on) ui::smoothIn(m_pages[p]);
         for (auto item : m_pageItems[p]) {
             item->setVisible(on);
             item->setEnabled(on);
@@ -1693,5 +1697,14 @@ void OverlayPopup::onCommunitySignOut(CCObject*) {
 void OverlayPopup::onCompactToggle(CCObject*) {
     bool compact = !Mod::get()->getSavedValue<bool>("compact_menu", false);
     Mod::get()->setSavedValue("compact_menu", compact);
-    OverlayPopup::reopenIfOpen();
+    float targetScale = compact ? 0.78f : 1.f;
+    ui::popIn(m_mainLayer, m_mainLayer->getScale(), targetScale);
+}
+
+void OverlayPopup::onPickBallImage(CCObject*) {
+    FloatingBall::pickCustomImage();
+}
+
+void OverlayPopup::onClearBallImage(CCObject*) {
+    FloatingBall::clearCustomImage();
 }

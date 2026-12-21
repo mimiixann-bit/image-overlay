@@ -1,2 +1,3 @@
 build/
 supabase/.temp/
+site/.wrangler/

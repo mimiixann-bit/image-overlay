@@ -23,4 +23,7 @@ public:
     static void restyle();
     static bool wanted();
     static void setWanted(bool on);
+    static bool hasCustomImage();
+    static void pickCustomImage();
+    static void clearCustomImage();
 };

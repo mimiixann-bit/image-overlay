@@ -286,10 +286,10 @@ namespace {
 
             auto image = CCSprite::createWithTexture(texture);
             if (!image) continue;
-            float scale = std::max(width / imageSize.width, height / imageSize.height);
+            float scale = std::max(width / imageSize.width, height / imageSize.height) * 1.01f;
             image->setScale(scale);
             image->setPosition({width * 0.5f, height * 0.5f});
-            image->setOpacity(225);
+            image->setOpacity(240);
             clip->addChild(image);
             root->addChild(clip, 1);
             root->m_sprites.push_back(image);
@@ -300,7 +300,7 @@ namespace {
                 {centerX + width * 0.5f, centerY + height * 0.5f},
                 {centerX - width * 0.5f, centerY + height * 0.5f}
             };
-            borders->drawPolygon(outline, 4, {0.f, 0.f, 0.f, 0.f}, 1.5f, {0.06f, 0.08f, 0.14f, 0.55f});
+            borders->drawPolygon(outline, 4, {0.f, 0.f, 0.f, 0.f}, 1.25f, {0.06f, 0.08f, 0.14f, 0.48f});
         }
         return root;
     }
@@ -359,21 +359,23 @@ void clearLevelBackground() {
 
 void applyMenuBackground(MenuLayer* layer) {
     if (!layer) return;
-    auto menuBg = layer->getChildByID("main-menu-bg");
-    CCNode* targetParent = menuBg ? menuBg : static_cast<CCNode*>(layer);
+    if (auto menuBg = layer->getChildByID("main-menu-bg")) {
+        removeCustomChild(menuBg, kMenuNodeID);
+    }
     auto names = existingFiles(true);
     if (names.empty()) {
         removeCustomChild(layer, kMenuNodeID);
-        if (menuBg) removeCustomChild(menuBg, kMenuNodeID);
         return;
     }
 
     auto tiles = createImageTiles(names);
     if (!tiles) return;
     removeCustomChild(layer, kMenuNodeID);
-    if (menuBg) removeCustomChild(menuBg, kMenuNodeID);
     tiles->setID(kMenuNodeID);
-    targetParent->addChild(tiles, menuBg ? 0 : -1);
+    tiles->setPosition({0.f, 0.f});
+    // Attach directly to MenuLayer (z = -1) so tiles stay pinned across the entire screen
+    // and never scroll away leaving gaps like MenuGameLayer does.
+    layer->addChild(tiles, -1);
 }
 
 void applyLevelBackground(GJBaseGameLayer* layer) {

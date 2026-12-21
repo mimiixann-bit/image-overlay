@@ -12,12 +12,11 @@
   "developer": "mimiixann",
   "description": "Show images and looping videos on top of Geometry Dash. Layers, background removal, brush, crop, ratio swap, gestures, keybinds and 5 languages.",
   "links": {
-    "homepage": "https://awpbirjvqknyfoqdmpxt.supabase.co/functions/v1/website",
+    "homepage": "https://image-overlay-site.mimiixann.workers.dev/",
     "source": "https://github.com/mimiixann-bit/image-overlay"
   },
   "resources": {
     "files": [
-      "resources/u2netp.bin",
       "resources/licenses/FFmpeg-LGPL-2.1.txt",
       "resources/fonts/Carlito-Regular.ttf",
       "resources/fonts/LiberationSansNarrow-Regular.ttf"

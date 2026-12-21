@@ -1,5 +1,6 @@
 #include "ImageOverlay.hpp"
 #include "BrushLayer.hpp"
+#include "Community.hpp"
 #include "CropPopup.hpp"
 #include "EditOverlay.hpp"
 #include "FilePath.hpp"
@@ -782,20 +783,56 @@ void ImageOverlay::hideNoteIfIdle() {
 
 void ImageOverlay::startCutJob(Layer& L) {
     if (L.busy || L.px.empty()) return;
+    auto imgPath = fileOf(L, ".png");
+    if (!imgPath.exists()) {
+        // Fallback check for jpg/webp saved file
+        for (char const* ext : {".jpg", ".jpeg", ".webp"}) {
+            auto alt = fileOf(L, ext);
+            if (alt.exists()) { imgPath = alt; break; }
+        }
+    }
+    if (!imgPath.exists()) {
+        lang::alert(lang::tr("Error"), lang::tr("Image file not found for background removal."));
+        return;
+    }
+
     L.busy = true;
     int token = ++L.job;
     m_jobs++;
     showNote();
-    seg::setModelPath(Mod::get()->getResourcesDir() / "u2netp.bin");
-    int id = L.id, w = L.w, h = L.h;
-    auto quality = static_cast<seg::Quality>(static_cast<int>(L.s.bgQuality));
-    std::vector<uint8_t> copy = L.px;
-    std::thread([copy = std::move(copy), w, h, id, token, quality]() mutable {
-        auto cut = seg::cutSubject(copy.data(), w, h, quality);
-        geode::queueInMainThread([id, token, cut = std::move(cut)]() mutable {
+
+    int id = L.id, targetW = L.w, targetH = L.h;
+    std::string q = "balanced";
+    if (L.s.bgQuality == BackgroundQuality::Fast) q = "fast";
+    else if (L.s.bgQuality == BackgroundQuality::Precise) q = "precise";
+
+    community::removeBackground(imgPath.string(), q,
+        [id, token, targetW, targetH](bool success, std::string const& message, std::vector<uint8_t> const& pngBytes) {
+            std::vector<uint8_t> cut;
+            if (success && !pngBytes.empty() && targetW > 0 && targetH > 0) {
+                auto* img = new CCImage();
+                if (img->initWithImageData(const_cast<uint8_t*>(pngBytes.data()), static_cast<int>(pngBytes.size()))) {
+                    int sw = img->getWidth(), sh = img->getHeight();
+                    auto* data = img->getData();
+                    if (sw > 0 && sh > 0 && data && img->hasAlpha()) {
+                        cut.resize(static_cast<size_t>(targetW) * targetH);
+                        for (int y = 0; y < targetH; ++y) {
+                            int sy = std::clamp((y * sh) / targetH, 0, sh - 1);
+                            for (int x = 0; x < targetW; ++x) {
+                                int sx = std::clamp((x * sw) / targetW, 0, sw - 1);
+                                cut[static_cast<size_t>(y) * targetW + x] =
+                                    data[(static_cast<size_t>(sy) * sw + sx) * 4 + 3];
+                            }
+                        }
+                    }
+                }
+                img->release();
+            }
+            if (!success && !message.empty()) {
+                ui::Toast::create(message, 3.5f)->show();
+            }
             ImageOverlay::get()->onCutDone(id, token, std::move(cut));
         });
-    }).detach();
 }
 
 void ImageOverlay::onCutDone(int id, int token, std::vector<uint8_t> cut) {
@@ -854,11 +891,11 @@ void ImageOverlay::cycleBgQuality() {
 
 char const* ImageOverlay::bgQualityName() {
     switch (cur().s.bgQuality) {
-        case BackgroundQuality::Fast: return "Fast";
-        case BackgroundQuality::Precise: return "Very accurate";
-        case BackgroundQuality::Balanced: return "Balanced";
+        case BackgroundQuality::Fast: return "Fast (birefnet-general-lite)";
+        case BackgroundQuality::Precise: return "Precise (birefnet-general)";
+        case BackgroundQuality::Balanced: return "Balanced (birefnet-massive)";
     }
-    return "Balanced";
+    return "Balanced (birefnet-massive)";
 }
 
 void ImageOverlay::setBgTransparency(int pct) {

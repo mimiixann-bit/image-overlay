@@ -323,12 +323,21 @@ CCNode* panel(CCSize size, float radius) {
     auto root = CCNode::create();
     root->setContentSize(size);
     root->setAnchorPoint({0.f, 0.f});
+    // Dual soft elevation shadow
     auto shadow = CCDrawNode::create();
-    drawRound(shadow, -4.f, -8.f, size.width + 8.f, size.height + 8.f, radius + 6.f, {0, 0, 0, 70});
+    drawRound(shadow, -6.f, -10.f, size.width + 12.f, size.height + 12.f, radius + 8.f, {0, 0, 0, 58});
+    drawRound(shadow, -3.f, -5.f, size.width + 6.f, size.height + 6.f, radius + 4.f, {0, 0, 0, 48});
     root->addChild(shadow);
     auto a = kAccent();
-    root->addChild(glow(size, radius, {a.r, a.g, a.b}, 0.6f));
-    root->addChild(roundRect(size, radius, kPanel(), 1.f, kLine()));
+    root->addChild(glow(size, radius, {a.r, a.g, a.b}, 0.72f));
+    root->addChild(roundRect(size, radius, kPanel(), 1.1f, {a.r, a.g, a.b, 55}));
+    // Subtle inner glass highlight border & top sheen bar
+    auto sheen = CCDrawNode::create();
+    drawRound(sheen, 1.5f, 1.5f, size.width - 3.f, size.height - 3.f, std::max(1.f, radius - 1.5f),
+        {255, 255, 255, 5}, 0.8f, {255, 255, 255, 22});
+    float sheenW = std::max(24.f, size.width * 0.42f);
+    drawRound(sheen, (size.width - sheenW) * 0.5f, size.height - 3.2f, sheenW, 2.2f, 1.1f, {a.r, a.g, a.b, 145});
+    root->addChild(sheen);
     return root;
 }
 
@@ -447,16 +456,55 @@ CCNode* ballIcon(float r) {
     auto hi = mixc({a.r, a.g, a.b}, {255, 255, 255}, 0.28f);
     drawCircle(d, {r, r + 1.5f}, r - 2.5f, hi);
     drawCircle(d, {r, r}, r - 4.5f, {a.r, a.g, a.b, 255});
-    // ikon gambar: bingkai, gunung, matahari
+    root->addChild(d, 0);
+
+    // Custom circular floating ball image if user selected one
+    auto customName = Mod::get()->getSavedValue<std::string>("ball_custom_image", "");
+    if (!customName.empty()) {
+        auto customPath = Mod::get()->getSaveDir() / customName;
+        if (customPath.exists()) {
+            if (auto spr = CCSprite::create(customPath.string().c_str())) {
+                auto sz = spr->getContentSize();
+                if (sz.width > 0.f && sz.height > 0.f) {
+                    float innerR = r - 2.6f;
+                    auto stencil = CCDrawNode::create();
+                    drawCircle(stencil, {0.f, 0.f}, innerR, {255, 255, 255, 255});
+                    auto clip = CCClippingNode::create(stencil);
+                    if (clip) {
+                        clip->setAlphaThreshold(0.05f);
+                        clip->setPosition({r, r});
+                        float diameter = innerR * 2.f;
+                        spr->setScale(std::max(diameter / sz.width, diameter / sz.height));
+                        spr->setPosition({0.f, 0.f});
+                        clip->addChild(spr);
+                        root->addChild(clip, 1);
+
+                        auto ring = CCDrawNode::create();
+                        std::vector<CCPoint> pts;
+                        for (int i = 0; i < 32; i++) {
+                            float ang = 6.28318531f * i / 32;
+                            pts.push_back({r + innerR * std::cos(ang), r + innerR * std::sin(ang)});
+                        }
+                        ring->drawPolygon(pts.data(), (unsigned)pts.size(), {0, 0, 0, 0}, 1.4f, pm({255, 255, 255, 190}));
+                        root->addChild(ring, 2);
+                        return root;
+                    }
+                }
+            }
+        }
+    }
+
+    // ikon gambar bawaan: bingkai, gunung, matahari
+    auto icon = CCDrawNode::create();
     float w = r * 1.05f, h = r * 0.8f, x = r - w / 2.f, y = r - h / 2.f;
-    drawRound(d, x, y, w, h, 3.5f, {255, 255, 255, 255});
-    drawRound(d, x + 2.f, y + 2.f, w - 4.f, h - 4.f, 2.f, {a.r, a.g, a.b, 255});
+    drawRound(icon, x, y, w, h, 3.5f, {255, 255, 255, 255});
+    drawRound(icon, x + 2.f, y + 2.f, w - 4.f, h - 4.f, 2.f, {a.r, a.g, a.b, 255});
     CCPoint m1[3] = {{x + w * 0.12f, y + h * 0.2f}, {x + w * 0.42f, y + h * 0.66f}, {x + w * 0.66f, y + h * 0.2f}};
-    d->drawPolygon(m1, 3, pm({255, 255, 255, 255}), 0.f, pm({0, 0, 0, 0}));
+    icon->drawPolygon(m1, 3, pm({255, 255, 255, 255}), 0.f, pm({0, 0, 0, 0}));
     CCPoint m2[3] = {{x + w * 0.5f, y + h * 0.2f}, {x + w * 0.74f, y + h * 0.5f}, {x + w * 0.9f, y + h * 0.2f}};
-    d->drawPolygon(m2, 3, pm({255, 255, 255, 255}), 0.f, pm({0, 0, 0, 0}));
-    drawCircle(d, {x + w * 0.74f, y + h * 0.76f}, 2.4f, {255, 255, 255, 255});
-    root->addChild(d);
+    icon->drawPolygon(m2, 3, pm({255, 255, 255, 255}), 0.f, pm({0, 0, 0, 0}));
+    drawCircle(icon, {x + w * 0.74f, y + h * 0.76f}, 2.4f, {255, 255, 255, 255});
+    root->addChild(icon, 1);
     return root;
 }
 
@@ -469,17 +517,27 @@ CCMenuItemSpriteExtra* makeItem(CCNode* spr, CCObject* target, SEL_MenuHandler c
     return item;
 }
 
-void popIn(CCNode* node, float from) {
+void popIn(CCNode* node, float from, float target) {
+    auto& t = theme();
+    if (!node) return;
+    if (!t.anim) { node->setScale(target); return; }
+    float b = t.bounce / 100.f;
+    node->stopAllActions();
+    float startScale = from > 0.f ? from : target * (0.78f + 0.12f * (1.f - b));
+    node->setScale(startScale);
+    CCActionInterval* a = CCScaleTo::create(0.45f, target);
+    if (b > 0.02f) a = CCEaseElasticOut::create(a, 0.65f - 0.30f * b);
+    else a = CCEaseExponentialOut::create(a);
+    node->runAction(a);
+}
+
+void smoothIn(CCNode* node) {
     auto& t = theme();
     if (!node) return;
     if (!t.anim) { node->setScale(1.f); return; }
-    float b = t.bounce / 100.f;
     node->stopAllActions();
-    node->setScale(from > 0.f ? from : 0.72f + 0.12f * (1.f - b));
-    CCActionInterval* a = CCScaleTo::create(0.55f, 1.f);
-    if (b > 0.02f) a = CCEaseElasticOut::create(a, 0.62f - 0.34f * b);   // makin besar bounce, makin membal
-    else a = CCEaseOut::create(a, 2.f);
-    node->runAction(a);
+    node->setScale(0.97f);
+    node->runAction(CCEaseExponentialOut::create(CCScaleTo::create(0.22f, 1.f)));
 }
 
 SakuraEffect* SakuraEffect::create(CCSize size) {
